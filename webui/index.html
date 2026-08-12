@@ -32,6 +32,21 @@
             padding: 12px;
         }
 
+        .sidebar-button {
+            width: 100%;
+            padding: 7px 9px;
+            margin: 0 0 6px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: transparent;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .sidebar-button:hover {
+            background: rgba(43, 108, 176, 0.1);
+        }
+
         #main {
             flex: 1;
             overflow-y: auto;
@@ -105,6 +120,76 @@
             white-space: pre-wrap;
         }
 
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 10px;
+            margin: 16px 0 24px;
+        }
+
+        .metric {
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 12px;
+        }
+
+        .metric .value {
+            display: block;
+            font-size: 1.5rem;
+            font-weight: 700;
+        }
+
+        .metric .label {
+            color: var(--muted);
+            font-size: 0.8rem;
+        }
+
+        .summary {
+            max-width: 900px;
+            line-height: 1.5;
+        }
+
+        .knowledge-theme {
+            margin: 8px 0;
+            border-bottom: 1px solid var(--border);
+            padding: 6px 0;
+        }
+
+        .knowledge-theme summary {
+            cursor: pointer;
+            font-weight: 600;
+            padding: 6px 0;
+        }
+
+        .artifact-link,
+        .artifact-unresolved {
+            display: inline-block;
+            margin: 2px 4px 2px 0;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+        }
+
+        .artifact-link {
+            background: rgba(43, 108, 176, 0.12);
+            color: var(--accent);
+        }
+
+        .artifact-unresolved {
+            background: rgba(128, 128, 128, 0.12);
+            color: var(--muted);
+        }
+
+        .artifact-stale {
+            display: inline-block;
+            margin: 2px 4px 2px 0;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            background: rgba(183, 121, 31, 0.14);
+            color: #8a5a00;
+        }
+
         table {
             border-collapse: collapse;
             width: 100%;
@@ -148,9 +233,15 @@
 
 <body>
     <div id="sidebar">
-        <h1>Projects</h1>
+        <h1>Knowledge Base</h1>
         <input id="filter" type="text" placeholder="Filter projects..." />
+        <button class="sidebar-button" id="overview-button">Overview</button>
+        <button class="sidebar-button" id="sessions-button">All catalog sessions</button>
+        <button class="sidebar-button" id="topics-button">Overlapping topic views</button>
+        <h2>Candidate Project Clusters</h2>
         <div id="project-list"></div>
+        <h2>Topic Views</h2>
+        <div id="topic-list"></div>
         <p id="status"></p>
     </div>
     <div id="demo-banner">
@@ -169,8 +260,14 @@
         const SESSION_PACK_URL = (id) => DEMO_MODE
             ? `demo-data/session_packs/${id}.json`
             : `../outputs/session_packs/${id}.json`;
+        const CATALOG_URL = "../catalog/outputs/catalog_overview.json";
+        const NORMALIZATION_URL = "../normalized/normalization_summary.json";
+        const TOPIC_GROUPS_URL = "../outputs/project_graph/topic_groups.json";
 
         let projects = [];
+        let topicGroups = [];
+        let catalogOverview = null;
+        let normalizationSummary = null;
 
         function el(tag, attrs = {}, children = []) {
             const node = document.createElement(tag);
@@ -198,6 +295,43 @@
             return wrap;
         }
 
+        function renderArtifactRefs(refs, limit = 40) {
+            const wrap = el("div");
+            const orderedRefs = [...(refs || [])].sort((left, right) => {
+                const live = (ref) => ["local_file", "workspace_file"].includes(ref.link_type) ? 0 : 1;
+                return live(left) - live(right) || left.name.localeCompare(right.name);
+            });
+            orderedRefs.slice(0, limit).forEach((ref) => {
+                if (ref.url) {
+                    const link = el("a", {
+                        class: "artifact-link",
+                        href: ref.url,
+                        text: `${ref.name} ↗`,
+                        target: "_blank",
+                        rel: "noreferrer",
+                        title: ref.path || ref.url,
+                    });
+                    wrap.appendChild(link);
+                } else if (ref.link_type === "stale_local_path") {
+                    wrap.appendChild(el("span", {
+                        class: "artifact-stale",
+                        text: `${ref.name} · recorded path missing`,
+                        title: `Recorded in chat as ${ref.path || "a local path"}, but it does not exist now.`,
+                    }));
+                } else {
+                    wrap.appendChild(el("span", {
+                        class: "artifact-unresolved",
+                        text: `${ref.name} · mentioned, path unresolved`,
+                        title: "The conversation mentioned this filename, but no exact local path was recorded.",
+                    }));
+                }
+            });
+            if (orderedRefs.length > limit) {
+                wrap.appendChild(el("span", { class: "chip", text: `+${orderedRefs.length - limit} more` }));
+            }
+            return wrap;
+        }
+
         function renderProjectList(filterText = "") {
             const list = document.getElementById("project-list");
             list.innerHTML = "";
@@ -210,10 +344,140 @@
                     const item = el("div", { class: "project-item" }, [
                         el("div", { class: "name", text: `${p.project_name}` }),
                         el("div", { class: "meta", text: `${p.project_id} · ${p.session_count} session(s)` }),
+                        el("div", { class: "meta", text: (p.repositories || []).map((repo) => repo.name).join(", ") || "Repository not identified" }),
+                        el("div", { class: "meta", text: p.summary || "" }),
                     ]);
                     item.addEventListener("click", () => selectProject(p, item));
                     list.appendChild(item);
                 });
+        }
+
+        function renderTopicList() {
+            const list = document.getElementById("topic-list");
+            list.innerHTML = "";
+            topicGroups.forEach((topic) => {
+                const item = el("div", { class: "project-item" }, [
+                    el("div", { class: "name", text: topic.topic_name }),
+                    el("div", { class: "meta", text: `${topic.session_count} session(s) · ${topic.evidence_count} evidence items` }),
+                ]);
+                item.addEventListener("click", () => selectTopicGroup(topic, item));
+                list.appendChild(item);
+            });
+        }
+
+        function metric(value, label) {
+            return el("div", { class: "metric" }, [
+                el("span", { class: "value", text: String(value ?? 0) }),
+                el("span", { class: "label", text: label }),
+            ]);
+        }
+
+        function renderKnowledgeTheme(theme) {
+            const slices = theme.knowledge_slices || [];
+            const details = el("details", { class: "knowledge-theme" });
+            if (slices.length <= 3) details.setAttribute("open", "");
+            details.appendChild(el("summary", { text: `${theme.name} · ${theme.evidence_count} evidence items · ${slices.length} knowledge slice(s)` }));
+            const content = el("div");
+
+            function appendSlices(items) {
+                items.forEach((slice) => {
+                    const range = slice.turn_range || {};
+                    const sliceBlock = el("div", { class: "excerpt" }, [
+                        el("strong", { text: `${(slice.knowledge_types || []).join(", ") || "Evidence"} · turns ${range.first ?? "?"}-${range.last ?? "?"}` }),
+                        el("p", { text: `${slice.session_title} · ${slice.evidence_count} evidence items` }),
+                    ]);
+                    (slice.statements || []).forEach((statement) => {
+                        sliceBlock.appendChild(el("p", { text: statement }));
+                    });
+                    content.appendChild(sliceBlock);
+                });
+            }
+
+            appendSlices(slices.slice(0, 3));
+            if (slices.length > 3) {
+                const showAll = el("button", { class: "sidebar-button", text: `Show all ${slices.length} slices` });
+                showAll.addEventListener("click", () => {
+                    appendSlices(slices.slice(3));
+                    showAll.remove();
+                });
+                content.appendChild(showAll);
+            }
+            details.appendChild(content);
+            return details;
+        }
+
+        function renderOverview() {
+            const main = document.getElementById("main");
+            main.innerHTML = "";
+            const counts = (catalogOverview || {}).classification_counts || {};
+            const analyzedCount = normalizationSummary?.input_sessions ?? projects.reduce((n, p) => n + p.session_count, 0);
+            const analyzedHighValue = Math.max(0, analyzedCount - (counts.project || 0));
+            const pendingHighValue = Math.max(0, (counts.high_value || 0) - analyzedHighValue);
+            main.appendChild(el("h2", { text: "Personal AI Knowledge Base" }));
+            main.appendChild(el("p", {
+                class: "summary", text:
+                    "A local, deterministic index of Copilot-assisted work. The catalog contains every discovered session; extraction and project linking operate on the longer sessions first."
+            }));
+            main.appendChild(el("div", { class: "metric-grid" }, [
+                metric((catalogOverview || {}).total_sessions || projects.reduce((n, p) => n + p.session_count, 0), "sessions discovered"),
+                metric(analyzedCount, "sessions analyzed this run"),
+                metric(pendingHighValue, "high-value sessions pending"),
+                metric(counts.minor || 0, "short sessions cataloged"),
+                metric(projects.length, "candidate clusters"),
+                metric(topicGroups.length, "overlapping topic views"),
+            ]));
+            main.appendChild(el("h3", { text: "How to read this" }));
+            main.appendChild(el("p", {
+                class: "summary", text:
+                    "Candidate clusters are connected groups of analyzed session packs, not confirmed business projects. Topic Views are overlapping memberships: one session can appear in several topics, with evidence turn ranges showing why it belongs there."
+            }));
+            if (pendingHighValue || counts.minor) {
+                main.appendChild(el("p", {
+                    class: "summary", text:
+                        `${pendingHighValue} high-value and ${counts.minor || 0} short sessions are visible in the catalog but are not yet part of the extracted project graph.`
+                }));
+            }
+        }
+
+        function renderCatalogSessions() {
+            const main = document.getElementById("main");
+            main.innerHTML = "";
+            main.appendChild(el("h2", { text: "All Catalog Sessions" }));
+            main.appendChild(el("p", { class: "summary", text: "Every discovered session, including sessions not yet selected for extraction." }));
+            const sessions = (catalogOverview || {}).sessions || [];
+            const table = el("table");
+            table.appendChild(el("tr", {}, [el("th", { text: "Title" }), el("th", { text: "Status" }), el("th", { text: "Turns" }), el("th", { text: "Updated" })]));
+            sessions.forEach((session) => {
+                table.appendChild(el("tr", {}, [
+                    el("td", { text: session.title }),
+                    el("td", { text: session.classification }),
+                    el("td", { text: session.request_count }),
+                    el("td", { text: session.updated_at || "" }),
+                ]));
+            });
+            main.appendChild(table);
+        }
+
+        function selectTopicGroup(topic, itemNode) {
+            document.querySelectorAll(".project-item").forEach((node) => node.classList.remove("active"));
+            if (itemNode) itemNode.classList.add("active");
+            const main = document.getElementById("main");
+            main.innerHTML = "";
+            main.appendChild(el("h2", { text: topic.topic_name }));
+            main.appendChild(el("p", { class: "summary", text: topic.summary }));
+            main.appendChild(el("p", { text: `${topic.session_count} session(s) · ${topic.evidence_count} evidence items` }));
+            const sessionsSection = el("section", {}, [el("h3", { text: "Overlapping memberships" })]);
+            (topic.sessions || []).forEach((session) => {
+                const link = el("span", { class: "session-link", text: `${session.title} · turns ${session.turn_range?.first ?? "?"}-${session.turn_range?.last ?? "?"}` });
+                link.addEventListener("click", () => loadSessionPack(session.session_id));
+                sessionsSection.appendChild(link);
+            });
+            main.appendChild(sessionsSection);
+            if ((topic.representative_excerpts || []).length) {
+                main.appendChild(el("h3", { text: "Representative evidence" }));
+                topic.representative_excerpts.forEach((excerpt) => main.appendChild(el("div", { class: "excerpt", text: excerpt })));
+            }
+            main.appendChild(el("div", { id: "session-detail" }));
         }
 
         function selectProject(project, itemNode) {
@@ -226,13 +490,71 @@
             main.innerHTML = "";
 
             main.appendChild(el("h2", { text: project.project_name }));
-            main.appendChild(el("p", { text: `${project.project_id} · ${project.session_count} session(s)` }));
+            main.appendChild(el("p", { text: `${project.project_id} · candidate cluster · ${project.session_count} session(s)` }));
+            const repositoriesSection = el("section", {}, [el("h3", { text: "Repository context" })]);
+            if ((project.repositories || []).length) {
+                project.repositories.forEach((repository) => {
+                    const link = el("a", {
+                        class: "session-link",
+                        href: repository.url,
+                        text: `${repository.name} · ${repository.session_count} session(s)${repository.branches?.length ? ` · branch: ${repository.branches.join(", ")}` : ""}`,
+                        target: "_blank",
+                        rel: "noreferrer",
+                    });
+                    repositoriesSection.appendChild(link);
+                });
+            } else {
+                repositoriesSection.appendChild(el("p", { class: "summary", text: "No repository metadata was recorded for these sessions." }));
+            }
+            main.appendChild(repositoriesSection);
+            const quality = project.quality || {};
+            const qualitySection = el("section", {}, [el("h3", { text: "Cluster quality" })]);
+            qualitySection.appendChild(el("p", { class: "summary", text: quality.review_note || "Quality metrics unavailable." }));
+            qualitySection.appendChild(el("div", { class: "metric-grid" }, [
+                metric(quality.link_count || 0, "internal links"),
+                metric(quality.similarity_min ?? "n/a", "minimum similarity"),
+                metric(quality.similarity_avg ?? "n/a", "average similarity"),
+                metric(quality.similarity_max ?? "n/a", "maximum similarity"),
+            ]));
+            main.appendChild(qualitySection);
+            main.appendChild(el("p", { class: "summary", text: project.description || project.summary || "No deterministic description available." }));
+            main.appendChild(el("div", { class: "metric-grid" }, [
+                metric(project.request_count, "total turns"),
+                metric(project.decision_count, "evidence items"),
+                metric(project.confidence, "confidence"),
+            ]));
 
             const themesSection = el("section", {}, [
                 el("h3", { text: "Themes" }),
                 renderChips(project.themes),
             ]);
             main.appendChild(themesSection);
+
+            if ((project.theme_details || []).length) {
+                const detailSection = el("section", {}, [el("h3", { text: "Theme detail" })]);
+                const detailTable = el("table");
+                detailTable.appendChild(el("tr", {}, [
+                    el("th", { text: "Theme" }),
+                    el("th", { text: "Evidence" }),
+                    el("th", { text: "Sessions" }),
+                    el("th", { text: "Key artifacts" }),
+                ]));
+                project.theme_details.forEach((theme) => {
+                    detailTable.appendChild(el("tr", {}, [
+                        el("td", { text: theme.name }),
+                        el("td", { text: theme.evidence_count }),
+                        el("td", { text: theme.session_count }),
+                        el("td", { text: (theme.key_artifacts || []).join(", ") }),
+                    ]));
+                });
+                detailSection.appendChild(detailTable);
+                main.appendChild(detailSection);
+
+                const knowledgeSection = el("section", {}, [el("h3", { text: "What this project knows" })]);
+                knowledgeSection.appendChild(el("p", { class: "summary", text: "Themes are collapsed by default when they contain many slices. The first three slices are shown by importance; expand a theme for the complete evidence set." }));
+                project.theme_details.forEach((theme) => knowledgeSection.appendChild(renderKnowledgeTheme(theme)));
+                main.appendChild(knowledgeSection);
+            }
 
             const sessionsSection = el("section", {}, [el("h3", { text: "Sessions" })]);
             (project.sessions || []).forEach((sessionId) => {
@@ -244,9 +566,28 @@
 
             const artifactsSection = el("section", {}, [
                 el("h3", { text: `Artifacts (${(project.artifacts || []).length})` }),
-                renderChips(project.artifacts, 40),
+                el("p", { class: "summary", text: `${(project.artifact_refs || []).filter((ref) => ["local_file", "workspace_file"].includes(ref.link_type)).length} live links · ${(project.artifact_refs || []).filter((ref) => ref.link_type === "stale_local_path").length} recorded paths missing · ${(project.artifact_refs || []).filter((ref) => ref.link_type === "unresolved").length} filename-only mentions. Showing live links first; the generated project JSON retains the complete set.` }),
+                renderArtifactRefs(project.artifact_refs || (project.artifacts || []).map((name) => ({ name })), 40),
             ]);
             main.appendChild(artifactsSection);
+
+            const outputsSection = el("section", {}, [
+                el("h3", { text: `Pipeline source outputs (${(project.source_outputs || []).length})` }),
+                el("p", { class: "summary", text: "These are generated evidence and intermediate files behind this cluster. They are local outputs, not additional semantic conclusions." }),
+            ]);
+            (project.source_outputs || []).slice(0, 80).forEach((output) => {
+                outputsSection.appendChild(el("a", {
+                    class: "session-link",
+                    href: DEMO_MODE ? output.url : `../${output.url}`,
+                    text: `${output.kind}: ${output.path}`,
+                    target: "_blank",
+                    rel: "noreferrer",
+                }));
+            });
+            if ((project.source_outputs || []).length > 80) {
+                outputsSection.appendChild(el("p", { class: "summary", text: `Showing 80 of ${project.source_outputs.length} generated outputs.` }));
+            }
+            main.appendChild(outputsSection);
 
             main.appendChild(el("div", { id: "session-detail" }));
         }
@@ -335,8 +676,18 @@
                 const resp = await fetch(PROJECTS_URL);
                 if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
                 projects = await resp.json();
+                if (!DEMO_MODE) {
+                    const catalogResponse = await fetch(CATALOG_URL);
+                    if (catalogResponse.ok) catalogOverview = await catalogResponse.json();
+                    const normalizationResponse = await fetch(NORMALIZATION_URL);
+                    if (normalizationResponse.ok) normalizationSummary = await normalizationResponse.json();
+                    const topicsResponse = await fetch(TOPIC_GROUPS_URL);
+                    if (topicsResponse.ok) topicGroups = await topicsResponse.json();
+                }
                 status.textContent = `${projects.length} project(s) loaded${DEMO_MODE ? " · synthetic demo" : ""}`;
                 renderProjectList();
+                renderTopicList();
+                renderOverview();
             } catch (err) {
                 status.textContent = `Failed to load projects.json: ${err}`;
                 document.getElementById("placeholder").textContent =
@@ -348,6 +699,12 @@
 
         document.getElementById("filter").addEventListener("input", (e) => {
             renderProjectList(e.target.value);
+        });
+
+        document.getElementById("overview-button").addEventListener("click", renderOverview);
+        document.getElementById("sessions-button").addEventListener("click", renderCatalogSessions);
+        document.getElementById("topics-button").addEventListener("click", () => {
+            document.getElementById("topic-list").scrollIntoView({ behavior: "smooth" });
         });
 
         init();

@@ -124,6 +124,7 @@ WORKSPACE_SUMMARY = OUTPUT_DIR / "workspace_summary.csv"
 HIGH_VALUE_CHATS = OUTPUT_DIR / "high_value_chats.csv"
 PROJECT_CHATS = OUTPUT_DIR / "project_chats.csv"
 BUILD_SUMMARY = OUTPUT_DIR / "catalog_build_summary.json"
+CATALOG_OVERVIEW = OUTPUT_DIR / "catalog_overview.json"
 
 # ---------------------------------------------------------------------------
 # Classification thresholds

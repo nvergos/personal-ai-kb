@@ -26,9 +26,12 @@ outputs/chat_catalog_summary.md
 
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 from config import (
     CATALOG_FILE,
+    CATALOG_OVERVIEW,
     CLASSIFICATION_HIGH_VALUE,
     CLASSIFICATION_MINOR,
     CLASSIFICATION_PROJECT,
@@ -38,6 +41,40 @@ from config import (
     WORKSPACE_SUMMARY,
     classify_request_count,
 )
+
+
+def _json_value(value):
+    if pd.isna(value):
+        return None
+    if hasattr(value, "item"):
+        return value.item()
+    return value
+
+
+def build_catalog_overview(df: pd.DataFrame) -> dict:
+    sessions = []
+    for _, row in df.iterrows():
+        sessions.append(
+            {
+                "session_id": _json_value(row.get("session_id")),
+                "title": _json_value(row.get("title")) or "Untitled session",
+                "classification": _json_value(row.get("classification")),
+                "request_count": _json_value(row.get("request_count")) or 0,
+                "source_host": _json_value(row.get("source_host")),
+                "source_type": _json_value(row.get("source_type")),
+                "created_at": _json_value(row.get("created_at")),
+                "updated_at": _json_value(row.get("updated_at")),
+            }
+        )
+
+    counts = df["classification"].value_counts().to_dict() if not df.empty else {}
+    return {
+        "total_sessions": len(sessions),
+        "classification_counts": {
+            str(key): int(value) for key, value in counts.items()
+        },
+        "sessions": sessions,
+    }
 
 
 def load_catalog() -> pd.DataFrame:
@@ -171,6 +208,9 @@ def main() -> None:
     workspace_stats = build_workspace_summary(df)
     workspace_stats.to_csv(WORKSPACE_SUMMARY, index=False)
 
+    with open(CATALOG_OVERVIEW, "w", encoding="utf-8") as f:
+        json.dump(build_catalog_overview(df), f, indent=2, ensure_ascii=False)
+
     markdown = build_markdown_summary(
         df=df,
         project_df=project_df,
@@ -185,6 +225,7 @@ def main() -> None:
     print()
     print(f"Summary: {SUMMARY_MD}")
     print(f"Workspace Summary: {WORKSPACE_SUMMARY}")
+    print(f"Catalog Overview: {CATALOG_OVERVIEW}")
     print(f"Projects: {PROJECT_CHATS}")
     print(f"High Value Chats: {HIGH_VALUE_CHATS}")
 

@@ -12,6 +12,9 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+REPORT_DIR = ROOT / "reports"
+NORMALIZED_DIR = ROOT / "normalized" / "copilot"
+ANALYSIS_SCOPE_FILE = ROOT / "normalized" / "analysis_scope.json"
 
 SESSION_PACK_DIR = ROOT / "outputs" / "session_packs"
 
@@ -20,6 +23,7 @@ PROJECT_GRAPH_DIR.mkdir(parents=True, exist_ok=True)
 
 PROJECTS_FILE = PROJECT_GRAPH_DIR / "projects.json"
 SESSION_LINKS_FILE = PROJECT_GRAPH_DIR / "session_links.json"
+TOPIC_GROUPS_FILE = PROJECT_GRAPH_DIR / "topic_groups.json"
 LINKER_SUMMARY_FILE = PROJECT_GRAPH_DIR / "linker_summary.json"
 
 # ---------------------------------------------------------------------------

@@ -1,18 +1,319 @@
 [
   {
     "project_id": "project-001",
-    "project_name": "TrailMix API",
+    "project_name": "TrailMix API Platform",
+    "summary": "Candidate cluster covering API design, authentication, observability, and testing across two synthetic sessions.",
+    "description": "A fictional API platform cluster with evidence-backed design, security, and reliability decisions. Review the source slices before treating it as a confirmed project.",
     "session_count": 2,
-    "sessions": ["demo-api-design", "demo-observability"],
-    "themes": ["API design", "authentication", "observability", "testing"],
-    "artifacts": ["src/api/routes.py", "src/auth/tokens.py", "tests/test_routes.py", "docs/adr-003.md"]
+    "sessions": [
+      "demo-api-design",
+      "demo-observability"
+    ],
+    "themes": [
+      "API design",
+      "authentication",
+      "observability",
+      "testing"
+    ],
+    "artifacts": [
+      "src/api/routes.py",
+      "src/auth/tokens.py",
+      "tests/test_routes.py",
+      "docs/adr-003.md"
+    ],
+    "artifact_refs": [
+      {
+        "name": "src/api/routes.py",
+        "url": "https://example.invalid/trailmix/src/api/routes.py",
+        "link_type": "external_url"
+      },
+      {
+        "name": "src/auth/tokens.py",
+        "url": null,
+        "link_type": "unresolved"
+      },
+      {
+        "name": "tests/test_routes.py",
+        "url": "https://example.invalid/trailmix/tests/test_routes.py",
+        "link_type": "external_url"
+      },
+      {
+        "name": "docs/adr-003.md",
+        "url": null,
+        "link_type": "unresolved"
+      }
+    ],
+    "repositories": [
+      {
+        "name": "trailmix-api",
+        "url": "https://example.invalid/trailmix-api",
+        "session_count": 2,
+        "branches": [
+          "main",
+          "feature/observability"
+        ]
+      }
+    ],
+    "quality": {
+      "cluster_type": "connected_cluster",
+      "link_count": 1,
+      "similarity_min": 0.68,
+      "similarity_avg": 0.74,
+      "similarity_max": 0.81,
+      "review_note": "Synthetic cluster linked by shared API and service-health signals; inspect evidence before treating it as confirmed."
+    },
+    "top_topics": [
+      "API design",
+      "authentication",
+      "observability"
+    ],
+    "decision_count": 14,
+    "request_count": 73,
+    "confidence": 0.78,
+    "date_range": {
+      "first": "2026-08-01",
+      "last": "2026-08-10"
+    },
+    "source_outputs": [
+      {
+        "kind": "session_pack",
+        "path": "demo-data/session_packs/demo-api-design.json",
+        "url": "demo-data/session_packs/demo-api-design.json"
+      },
+      {
+        "kind": "decision_report",
+        "path": "demo-data/session_packs/demo-api-design.json",
+        "url": "demo-data/session_packs/demo-api-design.json"
+      }
+    ],
+    "theme_details": [
+      {
+        "topic": "API design",
+        "name": "API Design",
+        "evidence_count": 6,
+        "session_count": 1,
+        "key_artifacts": [
+          "src/api/routes.py",
+          "docs/adr-003.md"
+        ],
+        "knowledge_slices": [
+          {
+            "session_id": "demo-api-design",
+            "session_title": "Design the TrailMix API",
+            "turn_range": {
+              "first": 4,
+              "last": 18
+            },
+            "evidence_count": 4,
+            "importance": 5,
+            "knowledge_types": [
+              "Design decision",
+              "Implementation",
+              "Validation"
+            ],
+            "decision_types": [
+              "DESIGN",
+              "IMPLEMENTATION",
+              "VALIDATION"
+            ],
+            "statements": [
+              "Use resource-oriented routes and cursor pagination so large trail collections remain predictable.",
+              "Return a stable error envelope with a request ID and machine-readable error code."
+            ],
+            "key_artifacts": [
+              "src/api/routes.py",
+              "docs/adr-003.md"
+            ]
+          }
+        ]
+      },
+      {
+        "topic": "Authentication",
+        "name": "Authentication",
+        "evidence_count": 4,
+        "session_count": 1,
+        "key_artifacts": [
+          "src/auth/tokens.py"
+        ],
+        "knowledge_slices": [
+          {
+            "session_id": "demo-api-design",
+            "session_title": "Design the TrailMix API",
+            "turn_range": {
+              "first": 19,
+              "last": 31
+            },
+            "evidence_count": 3,
+            "importance": 5,
+            "knowledge_types": [
+              "Design decision",
+              "Validation"
+            ],
+            "decision_types": [
+              "DESIGN",
+              "VALIDATION"
+            ],
+            "statements": [
+              "Keep access tokens short-lived and rotate refresh tokens after every successful exchange."
+            ],
+            "key_artifacts": [
+              "src/auth/tokens.py"
+            ]
+          }
+        ]
+      },
+      {
+        "topic": "Observability",
+        "name": "Observability",
+        "evidence_count": 4,
+        "session_count": 1,
+        "key_artifacts": [
+          "src/telemetry/correlation.py"
+        ],
+        "knowledge_slices": [
+          {
+            "session_id": "demo-observability",
+            "session_title": "Add production observability",
+            "turn_range": {
+              "first": 3,
+              "last": 22
+            },
+            "evidence_count": 3,
+            "importance": 5,
+            "knowledge_types": [
+              "Implementation",
+              "Performance",
+              "Validation"
+            ],
+            "decision_types": [
+              "IMPLEMENTATION",
+              "PERFORMANCE",
+              "VALIDATION"
+            ],
+            "statements": [
+              "Propagate one correlation ID through logs, traces, and downstream requests."
+            ],
+            "key_artifacts": [
+              "src/telemetry/correlation.py"
+            ]
+          }
+        ]
+      }
+    ]
   },
   {
     "project_id": "project-002",
     "project_name": "Inventory Dashboard",
+    "summary": "Candidate singleton cluster for dashboard performance and accessibility work.",
+    "description": "A fictional isolated session focused on responsive inventory views, caching, and accessible interactions.",
     "session_count": 1,
-    "sessions": ["demo-dashboard-performance"],
-    "themes": ["performance", "caching", "accessibility"],
-    "artifacts": ["web/dashboard.ts", "web/cache.ts", "web/dashboard.test.ts"]
+    "sessions": [
+      "demo-dashboard-performance"
+    ],
+    "themes": [
+      "performance",
+      "caching",
+      "accessibility"
+    ],
+    "artifacts": [
+      "web/dashboard.ts",
+      "web/cache.ts",
+      "web/dashboard.test.ts"
+    ],
+    "artifact_refs": [
+      {
+        "name": "web/dashboard.ts",
+        "url": "https://example.invalid/inventory-dashboard/web/dashboard.ts",
+        "link_type": "external_url"
+      },
+      {
+        "name": "web/cache.ts",
+        "url": null,
+        "link_type": "unresolved"
+      },
+      {
+        "name": "web/dashboard.test.ts",
+        "url": null,
+        "link_type": "unresolved"
+      }
+    ],
+    "repositories": [
+      {
+        "name": "inventory-dashboard",
+        "url": "https://example.invalid/inventory-dashboard",
+        "session_count": 1,
+        "branches": [
+          "main"
+        ]
+      }
+    ],
+    "quality": {
+      "cluster_type": "singleton",
+      "link_count": 0,
+      "similarity_min": null,
+      "similarity_avg": null,
+      "similarity_max": null,
+      "review_note": "No other analyzed session met the synthetic similarity threshold."
+    },
+    "top_topics": [
+      "performance",
+      "caching",
+      "accessibility"
+    ],
+    "decision_count": 5,
+    "request_count": 36,
+    "confidence": 0.55,
+    "date_range": {
+      "first": "2026-08-05",
+      "last": "2026-08-05"
+    },
+    "source_outputs": [
+      {
+        "kind": "session_pack",
+        "path": "demo-data/session_packs/demo-dashboard-performance.json",
+        "url": "demo-data/session_packs/demo-dashboard-performance.json"
+      }
+    ],
+    "theme_details": [
+      {
+        "topic": "Performance",
+        "name": "Performance",
+        "evidence_count": 3,
+        "session_count": 1,
+        "key_artifacts": [
+          "web/dashboard.ts",
+          "web/cache.ts"
+        ],
+        "knowledge_slices": [
+          {
+            "session_id": "demo-dashboard-performance",
+            "session_title": "Improve dashboard responsiveness",
+            "turn_range": {
+              "first": 5,
+              "last": 24
+            },
+            "evidence_count": 3,
+            "importance": 4,
+            "knowledge_types": [
+              "Performance",
+              "Implementation",
+              "Validation"
+            ],
+            "decision_types": [
+              "PERFORMANCE",
+              "IMPLEMENTATION",
+              "VALIDATION"
+            ],
+            "statements": [
+              "Cache aggregate inventory counts for 30 seconds and invalidate after successful mutations."
+            ],
+            "key_artifacts": [
+              "web/dashboard.ts",
+              "web/cache.ts"
+            ]
+          }
+        ]
+      }
+    ]
   }
 ]

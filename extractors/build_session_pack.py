@@ -71,6 +71,11 @@ def _load_chat_metadata(session_id: str) -> dict:
         "last_message_date": chat.get("last_message_date"),
         "request_count": chat.get("request_count"),
         "source_type": chat.get("source_type"),
+        "cwd": chat.get("cwd"),
+        "repository": chat.get("repository") or chat.get("repository_url"),
+        "branch": chat.get("branch"),
+        "cwd": chat.get("cwd"),
+        "files_touched": chat.get("files_touched") or [],
     }
 
 
@@ -109,6 +114,73 @@ def extract_artifacts(entity_df: pd.DataFrame) -> list[str]:
     return [n for n in names if n]
 
 
+def _artifact_refs(artifacts: list[str], metadata: dict) -> list[dict]:
+    """Resolve artifact names only against exact known paths or explicit URLs."""
+    touched = [Path(path) for path in metadata.get("files_touched") or [] if path]
+    workspace = Path(metadata["cwd"]) if metadata.get("cwd") else None
+    refs: list[dict] = []
+
+    for artifact in artifacts:
+        recorded_matches = [path for path in touched if path.name == artifact]
+        existing_matches = [path for path in recorded_matches if path.exists()]
+        if existing_matches:
+            refs.append(
+                {
+                    "name": artifact,
+                    "url": existing_matches[0].as_uri(),
+                    "link_type": "local_file",
+                    "path": str(existing_matches[0]),
+                }
+            )
+            continue
+
+        workspace_matches: list[Path] = []
+        if workspace and workspace.exists() and not Path(artifact).is_absolute():
+            direct = workspace / artifact
+            if direct.is_file():
+                workspace_matches = [direct]
+            elif Path(artifact).name == artifact:
+                try:
+                    workspace_matches = [
+                        path for path in workspace.rglob(artifact) if path.is_file()
+                    ][:2]
+                except OSError:
+                    workspace_matches = []
+
+        if len(workspace_matches) == 1:
+            path = workspace_matches[0]
+            refs.append(
+                {
+                    "name": artifact,
+                    "url": path.as_uri(),
+                    "link_type": "workspace_file",
+                    "path": str(path),
+                }
+            )
+            continue
+
+        if recorded_matches:
+            refs.append(
+                {
+                    "name": artifact,
+                    "url": None,
+                    "link_type": "stale_local_path",
+                    "path": str(recorded_matches[0]),
+                }
+            )
+            continue
+
+        if artifact.startswith(("http://", "https://")):
+            refs.append(
+                {"name": artifact, "url": artifact, "link_type": "external_url"}
+            )
+            continue
+
+        refs.append({"name": artifact, "url": None, "link_type": "unresolved"})
+
+    return refs
+
+
 def extract_top_symbols(
     entity_df: pd.DataFrame, entity_type: str, n: int = 25
 ) -> list[str]:
@@ -137,7 +209,7 @@ def summarize_workstreams(df: pd.DataFrame) -> list[dict]:
     return [
         {
             "workstream_id": int(row["workstream_id"]),
-            "theme": row["theme"],
+            "theme": row["theme"] if isinstance(row["theme"], str) else "general",
             "start_turn": int(row["start_turn"]),
             "end_turn": int(row["end_turn"]),
             "tool_calls": int(row.get("tool_calls", 0) or 0),
@@ -212,6 +284,7 @@ def build_session_pack(session_id: str) -> dict:
     project_facts = _load_json(project_facts_path)
 
     metadata = _load_chat_metadata(session_id)
+    artifacts = extract_artifacts(entity_df)
 
     # `warnings` records which upstream artifacts were missing so
     # downstream consumers can detect partial packs deterministically
@@ -233,7 +306,8 @@ def build_session_pack(session_id: str) -> dict:
         "session_id": session_id,
         "metadata": metadata,
         "themes": extract_themes(project_facts),
-        "artifacts": extract_artifacts(entity_df),
+        "artifacts": artifacts,
+        "artifact_refs": _artifact_refs(artifacts, metadata),
         "top_functions": extract_top_symbols(entity_df, "FUNCTION"),
         "top_classes": extract_top_symbols(entity_df, "CLASS"),
         "top_fields": extract_top_symbols(entity_df, "FIELD"),

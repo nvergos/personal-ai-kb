@@ -45,12 +45,12 @@ PIPELINE_SUMMARY_FILE = REPO_ROOT / "outputs" / "run_pipeline_summary.json"
 
 # (stage name, directory, script, extra args supported by --force)
 STAGES = [
-    ("discovery", "discovery", "build_source_inventory.py", False),
-    ("catalog", "catalog", "build_catalog.py", False),
-    ("normalize", "normalize", "build_normalized_sessions.py", True),
-    ("extractors", "extractors", "build_all_session_packs.py", True),
-    ("linkers", "linkers", "cross_session_project_linker.py", False),
-    ("search", "search", "build_search_index.py", False),
+    ("discovery", "discovery", "build_source_inventory.py", False, False),
+    ("catalog", "catalog", "build_catalog.py", False, False),
+    ("normalize", "normalize", "build_normalized_sessions.py", True, True),
+    ("extractors", "extractors", "build_all_session_packs.py", True, False),
+    ("linkers", "linkers", "cross_session_project_linker.py", False, False),
+    ("search", "search", "build_search_index.py", False, False),
 ]
 
 
@@ -58,13 +58,22 @@ def _now() -> str:
     return datetime.now(tz=timezone.utc).isoformat()
 
 
-def run_stage(name: str, directory: str, script: str, *, force: bool) -> dict:
+def run_stage(
+    name: str,
+    directory: str,
+    script: str,
+    *,
+    force: bool,
+    include_high_value: bool,
+) -> dict:
     stage_dir = REPO_ROOT / directory
     script_path = stage_dir / script
 
     args = [sys.executable, str(script_path)]
     if force:
         args.append("--force")
+    if include_high_value and name == "normalize":
+        args.append("--include-high-value")
 
     started_at = _now()
     try:
@@ -105,6 +114,11 @@ def _parse_args(argv=None) -> argparse.Namespace:
         action="store_true",
         help="Bypass incremental skip-if-unchanged logic in normalize/extractors.",
     )
+    parser.add_argument(
+        "--include-high-value",
+        action="store_true",
+        help="Also normalize high-value sessions (10-29 turns) before extraction.",
+    )
     return parser.parse_args(argv)
 
 
@@ -129,10 +143,16 @@ def main(argv=None) -> int:
     results = []
     failures = 0
 
-    for name, directory, script, supports_force in stages:
+    for name, directory, script, supports_force, supports_high_value in stages:
         print(f"--- {name} ({script}) ---")
 
-        result = run_stage(name, directory, script, force=args.force and supports_force)
+        result = run_stage(
+            name,
+            directory,
+            script,
+            force=args.force and supports_force,
+            include_high_value=args.include_high_value and supports_high_value,
+        )
         results.append(result)
 
         if result["status"] == "success":

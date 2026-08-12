@@ -23,6 +23,7 @@ CHAT_CATALOG_FILE = CATALOG_DIR / "chat_catalog.csv"
 # The normalization summary lives next to the normalized files so
 # the entire stage's durable artifacts sit under `normalized/`.
 SUMMARY_FILE = OUTPUT_DIR.parent / "normalization_summary.json"
+ANALYSIS_SCOPE_FILE = OUTPUT_DIR.parent / "analysis_scope.json"
 
 # Candidate column names in the catalog CSV that point at the raw chat file.
 # `source_file` is what the current catalog writer emits; older schemas

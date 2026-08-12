@@ -21,6 +21,8 @@ Catalog produces:
   `copilot` or `copilot_session_store` - and a `source_host`)
 - Workspace summaries
 - Session classifications
+- `catalog_overview.json`, a browser-friendly inventory of every discovered
+  session and its classification (`project`, `high_value`, or `minor`)
 
 Catalog does not:
 
