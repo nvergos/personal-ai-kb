@@ -3,7 +3,8 @@
 
 ## Purpose
 
-The linker layer combines individual session packs into larger project-level structures.
+The linker layer combines individual session packs into deterministic candidate
+project clusters and overlapping topic views.
 
 The extraction layer answers:
 
@@ -11,7 +12,7 @@ The extraction layer answers:
 
 The linker layer answers:
 
-> Which sessions belong to the same project?
+> Which analyzed sessions share enough evidence signals to review together?
 
 ---
 
@@ -30,7 +31,7 @@ Session Packs
     ↓
 Linkers
     ↓
-Project Graph
+Candidate Clusters and Topic Groups
     ↓
 Knowledge Base
 ```
@@ -81,25 +82,25 @@ sessions. Pairs scoring at or above `SIMILARITY_THRESHOLD` (see
 
 ## Project Construction
 
-Every session is seeded as a node in the graph, so isolated sessions
-still become their own single-session "project" rather than being
+Every selected session is seeded as a node in the graph, so isolated sessions
+still become their own single-session candidate cluster rather than being
 dropped. Sessions connected by at least one edge above threshold form a
-connected component, and each component becomes a project.
+connected component, and each component becomes a candidate project cluster.
 
 Example:
 
 ```text
-Project A
+Candidate Cluster A
     Session 1
     Session 2
     Session 3
 
-Project B
+Candidate Cluster B
     Session 4
     Session 5
 ```
 
-Project names and summaries are deterministic. The linker prefers the title
+Project-cluster names and summaries are deterministic. The linker prefers the title
 of the highest-activity session when it is meaningful, then combines the
 strongest extracted topics or artifacts. Each project also includes a short
 summary, date range, request count, evidence count, and confidence score.
@@ -108,6 +109,11 @@ summary, date range, request count, evidence count, and confidence score.
 by extracted evidence topic and keeps the evidence turn range. A single
 session may therefore appear in several topic groups, even though the
 connected-component projects above remain disjoint.
+
+This distinction matters: connected components are navigation aids, not proof
+that the sessions represent one business project. The generated `quality`
+object exposes the cluster type, link count, similarity range, and a review
+note so consumers can judge the grouping.
 
 Projects also include `artifact_refs`. Provenance states are explicit:
 

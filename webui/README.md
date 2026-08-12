@@ -1,9 +1,9 @@
 # Web UI
 
 A single self-contained static page (`index.html`) for browsing the
-knowledge base produced by the pipeline: projects, their sessions, and
-each session's extracted pack (themes, decision clusters, evidence
-excerpts).
+knowledge base produced by the pipeline: the complete catalog, candidate
+project clusters, repositories, overlapping topic views, knowledge slices,
+artifact provenance, source outputs, and session packs.
 
 No build step, no framework, no dependencies — just vanilla HTML/CSS/JS
 that fetches the pipeline's own JSON outputs at runtime:
@@ -12,6 +12,7 @@ that fetches the pipeline's own JSON outputs at runtime:
 - `outputs/project_graph/topic_groups.json`
 - `catalog/outputs/catalog_overview.json`
 - `outputs/session_packs/<session_id>.json`
+- `normalized/analysis_scope.json`
 
 ## Running it
 
@@ -56,12 +57,21 @@ not just the catalog classification. A default run shows 25 analyzed project
 sessions; a run with `python run_pipeline.py --include-high-value` shows the
 expanded 35-session scope.
 
+The UI uses the latest generated scope and outputs. If you change analysis
+mode, rerun the pipeline so the catalog, normalized sessions, packs, linker,
+and search index are regenerated consistently.
+
 Projects are presented as **Candidate Project Clusters**, not confirmed
 business projects. Each project exposes cluster-quality metrics such as link
 count and similarity range, plus a review note. The `Pipeline source outputs`
 section links to the generated session packs, normalized sessions, and reports
 behind the UI summary, so the browser is a navigation layer over the richer
 pipeline rather than a replacement for it.
+
+The synthetic mode is intentionally separate from real mode. It reads only
+`webui/demo-data/`, displays a synthetic banner, and never falls back to
+ignored local outputs. The committed demo files use fictional names and
+`example.invalid` URLs only.
 
 ## Artifact provenance and presence
 

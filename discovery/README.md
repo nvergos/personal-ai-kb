@@ -19,6 +19,11 @@ Discovery only answers:
 - Where are they located?
 - How many records are available?
 
+Discovery is optional in the recommended workflow. The catalog stage reads
+the local Copilot storage locations directly, so `python run_pipeline.py`
+skips discovery unless `--with-discovery` is supplied. This keeps the normal
+run local and avoids unnecessary SSH work.
+
 ---
 
 
@@ -35,6 +40,9 @@ Extraction
 Session Packs
     ↓
 Project Linking
+
+    ↓
+Search Index / Web UI
 
 
 # Scripts
@@ -127,6 +135,12 @@ Usage:
 python discovery/build_source_inventory.py
 ```
 
+The top-level equivalent is:
+
+```bash
+python run_pipeline.py --with-discovery
+```
+
 ---
 
 ## Cross-platform notes
@@ -135,3 +149,7 @@ Local VS Code storage paths are auto-detected for Windows, macOS, and
 Linux. Override with the `AI_KB_CODE_USER_DIR` environment variable if
 your install lives somewhere non-standard (VSCodium, Insiders, a portable
 install, etc.).
+
+All inventories and remote caches are local generated data and are ignored by
+Git. Review them as sensitive because they can contain workspace names,
+hostnames, paths, and session metadata.
