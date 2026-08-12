@@ -7,7 +7,7 @@
 ![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
 
 Mine your own GitHub Copilot Chat history into a searchable, cross-session
-knowledge base of decisions, entities, and projects - including chats you
+knowledge base of decisions, entities, and candidate project clusters - including chats you
 had while connected to a remote machine over SSH (VS Code Remote-SSH).
 Works equally well for an individual developer's side projects or an
 engineer's day-to-day work at a company.
@@ -50,6 +50,8 @@ Implemented today:
 - Sessions from VS Code Remote-SSH connections, attributed to the actual
   remote host automatically (see [catalog/README.md](catalog/README.md)
   for how - no SSH connection needed for this to work)
+- Deterministic candidate-cluster linking, overlapping topic views, evidence-backed
+  knowledge slices, repository context, artifact provenance, and a local FTS5 index
 
 On the roadmap (not yet implemented):
 
@@ -155,7 +157,7 @@ Aggregate project packs across sessions.
 
 Output:
 
-- project graph
+- candidate project-cluster graph
 - deterministic project titles and summaries
 - repository and branch context for projects when recorded by the source
 - evidence-backed knowledge slices under each project theme
@@ -177,17 +179,14 @@ Deterministic extractors identify:
 - decisions
 - evidence
 
-LLMs perform:
-
-- synthesis
-- project reconstruction
-
-The current pipeline performs project linking and short project summaries
-deterministically; an LLM is optional future work, not a runtime dependency.
+The current pipeline performs project linking, short project summaries, cluster
+quality scoring, and evidence reduction deterministically. An LLM is optional
+future work and is not a runtime dependency.
 
 The extractors reduce token volume and preserve evidence.
 
-The LLM interprets the evidence.
+An external assistant can interpret the evidence later, but the repository does
+not call an LLM or claim that deterministic extraction is semantic understanding.
 
 ## Current limitations
 
@@ -201,14 +200,16 @@ The LLM interprets the evidence.
 - Entity and decision extraction is heuristic and primarily tuned for
   English-language software-engineering conversations. It is evidence
   reduction, not semantic understanding.
-- Cross-session project linking uses lexical overlap and connected components.
+- Cross-session linking uses lexical overlap and connected components. The UI
+  labels these as candidate clusters because a connected component is not proof
+  of a single business project.
   The linker also emits overlapping evidence-topic groups, so one analyzed
   session can contribute to multiple topic views with turn ranges. Generic
   filenames or themes can occasionally merge neighboring linked projects,
   while sessions with different vocabulary can remain separate.
-- The default catalog sends only sessions with at least 30 requests into the
-  downstream pipeline. Adjust `PROJECT_MIN_REQUESTS` in `catalog/config.py` if
-  that cutoff does not fit your chat habits.
+- The default run sends only sessions with at least 30 requests into extraction.
+  Use `--include-high-value` to include 10-29 turn sessions without changing
+  the default. Sessions remain visible in the complete catalog either way.
 - Generated data is not encrypted or access-controlled. Anyone who can read
   the output directories can read the underlying excerpts.
 
@@ -265,13 +266,13 @@ cd discovery && python build_source_inventory.py
 # 2. Catalog: scan workspaceStorage, classify sessions, produce project_chats.csv
 cd catalog && python build_catalog.py
 
-# 3. Normalize: convert project sessions into the canonical schema
+# 3. Normalize: convert selected sessions into the canonical schema
 cd normalize && python build_normalized_sessions.py
 
 # 4. Extract: run all 7 extraction stages for every normalized session
 cd extractors && python build_all_session_packs.py
 
-# 5. Link: build the cross-session project graph
+# 5. Link: build candidate clusters and overlapping topic groups
 cd linkers && python cross_session_project_linker.py
 
 # 6. Search index: build the full-text index over turns/evidence/projects
@@ -300,6 +301,22 @@ overlapping topic views, and session packs lives in [webui/](webui/README.md):
 python -m http.server 8000 --bind 127.0.0.1
 # open http://localhost:8000/webui/
 ```
+
+## Generated outputs and UI coverage
+
+The Web UI is intentionally a navigation layer, not a replacement for the
+generated evidence. Project pages link to session packs, normalized sessions,
+and per-session reports. The main generated output families are:
+
+- `catalog/outputs/`: complete session inventory and classification
+- `normalized/`: canonical session records
+- `reports/`: entities, workstreams, shifts, decisions, and project facts
+- `outputs/session_packs/`: assembled per-session evidence contracts
+- `outputs/project_graph/`: candidate clusters, links, topic groups, and summaries
+- `outputs/kb_search_index.db`: local FTS5 search index
+
+All of these directories are local/generated and ignored by Git. See the
+component READMEs for the contract and limitations of each stage.
 
 ## Tests
 

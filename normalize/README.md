@@ -99,6 +99,12 @@ compaction) as a `checkpoints` list, and `session_refs` (PR/issue
 mentions) as a `refs` list. Both degrade to `[]` gracefully on schema
 versions that don't have these tables yet.
 
+For legacy JSON sessions, normalization also inspects the sibling VS Code
+`workspace.json` when available. If that workspace is a local Git checkout,
+the normalizer can preserve its working directory, `origin` URL, and branch.
+This is provenance recovery, not repository inference; missing or deleted
+checkouts remain explicitly unknown.
+
 ---
 
 ## build_normalized_sessions.py
@@ -127,6 +133,16 @@ By default, a session is skipped (not re-normalized) if its output file
 already exists with the same `request_count` as the catalog's current
 value for it — i.e. nothing new was said since the last run. Pass
 `--force` to always re-normalize everything.
+
+Use the opt-in flag to include medium-length sessions:
+
+```bash
+python build_normalized_sessions.py --include-high-value
+```
+
+The selected session IDs are recorded in `normalized/analysis_scope.json` so
+the extractors, linker, and search index use the same scope. The default mode
+selects only `project` sessions (30 or more turns).
 
 ---
 

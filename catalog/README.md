@@ -30,6 +30,21 @@ Catalog does not:
 - Extract entities
 - Build project knowledge
 
+## Classification and scope
+
+The catalog is intentionally broader than downstream extraction. Sessions are
+classified by request count:
+
+| Classification | Default threshold | Default downstream behavior |
+|---|---:|---|
+| `project` | 30+ turns | normalized, extracted, and linked |
+| `high_value` | 10-29 turns | cataloged; opt in with `--include-high-value` |
+| `minor` | 0-9 turns | cataloged, not extracted by default |
+
+The catalog overview contains every discovered session, including sessions
+that are not in the current project graph. This prevents the UI's analyzed
+subset from being mistaken for the complete inventory.
+
 ## Deduplication
 
 If the same `session_id` were ever recorded by both the legacy
@@ -75,3 +90,7 @@ outputs/workspace_summary.csv
 outputs/high_value_chats.csv
 
 outputs/project_chats.csv
+
+outputs/high_value_chats.csv
+
+outputs/catalog_overview.json

@@ -8,7 +8,7 @@ Indexes three kinds of content:
 |------------|--------------------------------------------|------------------------------------------|
 | `turn`     | `normalized/copilot/*.json`               | raw user/assistant message text per turn |
 | `evidence` | `outputs/session_packs/*.json`            | curated decision-evidence excerpts       |
-| `project`  | `outputs/project_graph/projects.json`     | project name, themes, artifacts          |
+| `project`  | `outputs/project_graph/projects.json`     | cluster name, themes, repositories, artifacts |
 
 ## Building the index
 
@@ -39,3 +39,8 @@ python search_kb.py "azure functions" --any --limit 20
 
 If the index doesn't exist yet, `search_kb.py` builds it automatically
 before the first query.
+
+The index follows `normalized/analysis_scope.json` when that file exists, so
+turn and evidence search matches the latest default or `--include-high-value`
+run. The index is local and ignored by Git because it contains conversation
+content.
