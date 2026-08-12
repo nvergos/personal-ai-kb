@@ -22,7 +22,26 @@ import json
 import sqlite3
 from pathlib import Path
 
-from config import INDEX_DB, NORMALIZED_DIR, PROJECTS_FILE, SESSION_PACK_DIR
+from config import (
+    ANALYSIS_SCOPE_FILE,
+    INDEX_DB,
+    NORMALIZED_DIR,
+    PROJECTS_FILE,
+    SESSION_PACK_DIR,
+)
+
+
+def _selected_ids() -> set[str] | None:
+    if not ANALYSIS_SCOPE_FILE.exists():
+        return None
+    try:
+        return set(
+            json.loads(ANALYSIS_SCOPE_FILE.read_text(encoding="utf-8")).get(
+                "session_ids", []
+            )
+        )
+    except (OSError, json.JSONDecodeError):
+        return None
 
 
 def _create_schema(conn: sqlite3.Connection) -> None:
@@ -42,7 +61,10 @@ def _create_schema(conn: sqlite3.Connection) -> None:
 
 def _index_turns(conn: sqlite3.Connection) -> int:
     count = 0
+    selected_ids = _selected_ids()
     for session_file in sorted(NORMALIZED_DIR.glob("*.json")):
+        if selected_ids is not None and session_file.stem not in selected_ids:
+            continue
         try:
             data = json.loads(session_file.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
@@ -70,7 +92,10 @@ def _index_turns(conn: sqlite3.Connection) -> int:
 
 def _index_evidence(conn: sqlite3.Connection) -> int:
     count = 0
+    selected_ids = _selected_ids()
     for pack_file in sorted(SESSION_PACK_DIR.glob("*.json")):
+        if selected_ids is not None and pack_file.stem not in selected_ids:
+            continue
         try:
             data = json.loads(pack_file.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):

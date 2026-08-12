@@ -34,6 +34,8 @@ from pathlib import Path
 
 import pandas as pd
 from config import (
+    ANALYSIS_SCOPE_FILE,
+    CHAT_CATALOG_FILE,
     CHAT_PATH_COLUMNS,
     OUTPUT_DIR,
     PROJECT_CHATS_FILE,
@@ -44,14 +46,18 @@ from normalize_session import normalize_file
 from normalize_session_store import normalize_to_file as normalize_session_store_file
 
 
-def load_project_sessions() -> pd.DataFrame:
-    if not PROJECT_CHATS_FILE.exists():
+def load_project_sessions(include_high_value: bool = False) -> pd.DataFrame:
+    input_file = CHAT_CATALOG_FILE if include_high_value else PROJECT_CHATS_FILE
+    if not input_file.exists():
         raise FileNotFoundError(
-            f"Project chat catalog not found: {PROJECT_CHATS_FILE}. "
+            f"Project chat catalog not found: {input_file}. "
             f"Run the catalog pipeline first."
         )
 
-    return pd.read_csv(PROJECT_CHATS_FILE)
+    df = pd.read_csv(input_file)
+    if include_high_value and "classification" in df.columns:
+        return df[df["classification"].isin(["project", "high_value"])].copy()
+    return df
 
 
 def find_chat_path_column(df: pd.DataFrame) -> str:
@@ -87,6 +93,11 @@ def _parse_args(argv=None) -> argparse.Namespace:
         action="store_true",
         help="Re-normalize every session, even if already up to date.",
     )
+    parser.add_argument(
+        "--include-high-value",
+        action="store_true",
+        help="Also normalize sessions classified as high_value.",
+    )
     return parser.parse_args(argv)
 
 
@@ -99,7 +110,7 @@ def main(argv=None) -> int:
     print("=" * 60)
     print()
 
-    df = load_project_sessions()
+    df = load_project_sessions(include_high_value=args.include_high_value)
 
     if df.empty:
         print("No project sessions found in catalog. Nothing to normalize.")
@@ -119,6 +130,17 @@ def main(argv=None) -> int:
         return 0
 
     path_column = find_chat_path_column(df)
+    selected_session_ids = [str(value) for value in df["session_id"].tolist()]
+    ANALYSIS_SCOPE_FILE.write_text(
+        json.dumps(
+            {
+                "include_high_value": args.include_high_value,
+                "session_ids": selected_session_ids,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
 
     success_count = 0
     failure_count = 0

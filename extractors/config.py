@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 NORMALIZED_DIR = ROOT / "normalized" / "copilot"
+ANALYSIS_SCOPE_FILE = ROOT / "normalized" / "analysis_scope.json"
 
 REPORT_DIR = ROOT / "reports"
 REPORT_DIR.mkdir(parents=True, exist_ok=True)

@@ -63,7 +63,12 @@ from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
-from config import EXTRACTION_SUMMARY_FILE, NORMALIZED_DIR, session_pack_file_for
+from config import (
+    ANALYSIS_SCOPE_FILE,
+    EXTRACTION_SUMMARY_FILE,
+    NORMALIZED_DIR,
+    session_pack_file_for,
+)
 
 # Stage functions are imported lazily inside the loop to keep this file
 # usable even if an individual stage module fails to import; every stage
@@ -219,6 +224,15 @@ def main(argv=None) -> int:
             return 2
     else:
         session_files = sorted(NORMALIZED_DIR.glob("*.json"))
+        if ANALYSIS_SCOPE_FILE.exists():
+            try:
+                scope = json.loads(ANALYSIS_SCOPE_FILE.read_text(encoding="utf-8"))
+                selected_ids = set(scope.get("session_ids") or [])
+                session_files = [
+                    path for path in session_files if path.stem in selected_ids
+                ]
+            except (OSError, json.JSONDecodeError):
+                pass
 
     print()
     print(f"Normalized Sessions Found: {len(session_files):,}")

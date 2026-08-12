@@ -154,6 +154,7 @@ class ExtractorPipelineTests(unittest.TestCase):
         self.assertIn("schema_version", pack)
         self.assertIn("themes", pack)
         self.assertIn("artifacts", pack)
+        self.assertIn("artifact_refs", pack)
         self.assertIn("workstreams", pack)
         self.assertIn("decision_clusters", pack)
         self.assertIn("evidence_packs", pack)

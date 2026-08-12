@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 NORMALIZED_DIR = ROOT / "normalized" / "copilot"
 SESSION_PACK_DIR = ROOT / "outputs" / "session_packs"
+ANALYSIS_SCOPE_FILE = ROOT / "normalized" / "analysis_scope.json"
 PROJECTS_FILE = ROOT / "outputs" / "project_graph" / "projects.json"
 
 OUTPUT_DIR = ROOT / "outputs"

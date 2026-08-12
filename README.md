@@ -156,6 +156,12 @@ Aggregate project packs across sessions.
 Output:
 
 - project graph
+- deterministic project titles and summaries
+- repository and branch context for projects when recorded by the source
+- evidence-backed knowledge slices under each project theme
+- cluster-quality metrics and links to supporting pipeline outputs
+- complete catalog overview (`catalog/outputs/catalog_overview.json`)
+- overlapping topic memberships (`outputs/project_graph/topic_groups.json`)
 - searchable KB
 - timeline reconstruction
 - architecture memory
@@ -174,9 +180,10 @@ Deterministic extractors identify:
 LLMs perform:
 
 - synthesis
-- summarization
 - project reconstruction
-- cross-session linking
+
+The current pipeline performs project linking and short project summaries
+deterministically; an LLM is optional future work, not a runtime dependency.
 
 The extractors reduce token volume and preserve evidence.
 
@@ -194,9 +201,11 @@ The LLM interprets the evidence.
 - Entity and decision extraction is heuristic and primarily tuned for
   English-language software-engineering conversations. It is evidence
   reduction, not semantic understanding.
-- Cross-session linking uses lexical overlap and connected components. Generic
-  filenames or themes can occasionally merge neighboring projects, while
-  sessions with different vocabulary can remain separate.
+- Cross-session project linking uses lexical overlap and connected components.
+  The linker also emits overlapping evidence-topic groups, so one analyzed
+  session can contribute to multiple topic views with turn ranges. Generic
+  filenames or themes can occasionally merge neighboring linked projects,
+  while sessions with different vocabulary can remain separate.
 - The default catalog sends only sessions with at least 30 requests into the
   downstream pipeline. Adjust `PROJECT_MIN_REQUESTS` in `catalog/config.py` if
   that cutoff does not fit your chat habits.
@@ -223,11 +232,18 @@ Useful flags:
 python run_pipeline.py --with-discovery   # also run discovery/ first (SSH scanning included)
 python run_pipeline.py --only normalize   # run a single stage
 python run_pipeline.py --force            # re-process every session, ignoring the incremental cache
+python run_pipeline.py --include-high-value --force  # also analyze the 10-29 turn sessions
 ```
 
 `discovery/` is skipped by default — it's a diagnostic/inventory step
 that nothing downstream depends on (`catalog/` scans the OS chat
 storage locations directly).
+
+The default run analyzes only sessions classified as `project` (30 or more
+turns). `--include-high-value` expands that run to include `high_value`
+sessions (10-29 turns) without changing the catalog or default behavior.
+The Web UI reads the normalization summary so its "sessions analyzed this
+run" count reflects whichever mode was actually used.
 
 ### Incremental runs
 
@@ -277,8 +293,8 @@ about.
 
 ## Browsing the knowledge base
 
-A small static page for browsing projects → sessions → session packs
-lives in [webui/](webui/README.md):
+A small static page for browsing the complete catalog, linked projects,
+overlapping topic views, and session packs lives in [webui/](webui/README.md):
 
 ```bash
 python -m http.server 8000 --bind 127.0.0.1

@@ -16,9 +16,11 @@ normalized/copilot/<session_id>.json
 from __future__ import annotations
 
 import argparse
+import configparser
 import json
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 # ============================================================
@@ -43,6 +45,52 @@ def _first_present(data: dict, keys):
         if value is not None and value != "":
             return value
     return None
+
+
+def _workspace_folder_for_chat(input_file: Path) -> Path | None:
+    workspace_json = input_file.parent.parent / "workspace.json"
+    if not workspace_json.exists():
+        return None
+    try:
+        data = json.loads(workspace_json.read_text(encoding="utf-8"))
+        folder = data.get("folder")
+        if not isinstance(folder, str) or not folder.startswith("file://"):
+            return None
+        parsed = urllib.parse.urlparse(folder)
+        path = urllib.parse.unquote(parsed.path)
+        if parsed.netloc:
+            path = f"//{parsed.netloc}{path}"
+        if sys.platform == "win32" and path.startswith("/"):
+            path = path[1:]
+        return Path(path)
+    except (OSError, ValueError):
+        return None
+
+
+def _git_metadata(workspace: Path | None) -> dict:
+    if workspace is None:
+        return {}
+    git_dir = workspace / ".git"
+    if not git_dir.exists() or not git_dir.is_dir():
+        return {"cwd": str(workspace)}
+
+    result = {"cwd": str(workspace)}
+    config_path = git_dir / "config"
+    try:
+        parser = configparser.ConfigParser()
+        parser.read(config_path, encoding="utf-8")
+        result["repository"] = parser.get('remote "origin"', "url", fallback=None)
+    except (OSError, configparser.Error):
+        pass
+
+    try:
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        if head.startswith("ref: refs/heads/"):
+            result["branch"] = head.removeprefix("ref: refs/heads/")
+    except OSError:
+        pass
+
+    return result
 
 
 def validate_session_id(session_id: object) -> str:
@@ -272,6 +320,7 @@ def normalize_file(input_file: Path, output_dir: Path) -> Path:
         source = json.load(f)
 
     normalized = normalize_session(source, session_id_fallback=input_file.stem)
+    normalized.update(_git_metadata(_workspace_folder_for_chat(input_file)))
 
     output_dir.mkdir(parents=True, exist_ok=True)
     output_file = output_dir / f"{normalized['session_id']}.json"

@@ -53,6 +53,38 @@ class NormalizeSessionTests(unittest.TestCase):
             payload = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(payload["session_id"], "test-session-abc")
 
+    def test_legacy_workspace_recovers_repository_and_branch(self) -> None:
+        source = raw_copilot_session()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace_storage = root / "workspaceStorage" / "workspace-1"
+            chat_dir = workspace_storage / "chatSessions"
+            chat_dir.mkdir(parents=True)
+            repo = root / "repo"
+            (repo / ".git").mkdir(parents=True)
+            (repo / ".git" / "config").write_text(
+                '[remote "origin"]\n\turl = https://github.com/example/demo.git\n',
+                encoding="utf-8",
+            )
+            (repo / ".git" / "HEAD").write_text(
+                "ref: refs/heads/feature/demo\n", encoding="utf-8"
+            )
+            (workspace_storage / "workspace.json").write_text(
+                json.dumps({"folder": repo.as_uri()}), encoding="utf-8"
+            )
+            input_file = chat_dir / "legacy-session.json"
+            input_file.write_text(json.dumps(source), encoding="utf-8")
+
+            output = normalize_file(input_file, root / "out")
+            payload = json.loads(output.read_text(encoding="utf-8"))
+
+            self.assertEqual(
+                payload["repository"], "https://github.com/example/demo.git"
+            )
+            self.assertEqual(payload["branch"], "feature/demo")
+            self.assertEqual(payload["cwd"], str(repo))
+
     def test_title_fallback_prefers_first_available(self) -> None:
         source = raw_copilot_session()
         # `customTitle` is only picked up if `title` and `chatTitle` are absent.
