@@ -1,0 +1,294 @@
+
+# Personal AI KB
+
+[![CI](https://github.com/nvergos/personal-ai-kb/actions/workflows/ci.yml/badge.svg)](https://github.com/nvergos/personal-ai-kb/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+[![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
+
+Mine your own GitHub Copilot Chat history into a searchable, cross-session
+knowledge base of decisions, entities, and projects - including chats you
+had while connected to a remote machine over SSH (VS Code Remote-SSH).
+Works equally well for an individual developer's side projects or an
+engineer's day-to-day work at a company.
+
+## Vision
+
+Transform months or years of AI-assisted conversations into a reusable
+personal knowledge base.
+
+> [!IMPORTANT]
+> This project has been extensively tested with GitHub Copilot Chat only.
+> Support for ChatGPT/Codex, Claude Code, Gemini CLI, or other assistants is
+> not currently implemented. Expanding to those sources is non-trivial:
+> providers use different and often undocumented storage formats, schemas can
+> change between releases, and discovery paths vary across Windows, macOS,
+> Linux, remote hosts, and application variants.
+
+Implemented today:
+
+- GitHub Copilot Chat, legacy per-workspace `chatSessions/*.json` files
+- GitHub Copilot Chat, the newer SQLite-backed `session-store.db` store
+  (current VS Code builds increasingly use this instead of/alongside the
+  legacy JSON files - both are scanned so nothing recent gets missed)
+- Sessions from VS Code Remote-SSH connections, attributed to the actual
+  remote host automatically (see [catalog/README.md](catalog/README.md)
+  for how - no SSH connection needed for this to work)
+
+On the roadmap (not yet implemented):
+
+- M365 Copilot
+- Other chat/session sources (ChatGPT/Codex, Claude Code, Gemini CLI, etc.),
+  using source-specific, versioned adapters rather than assuming their formats
+  are interchangeable
+- Source code / generated artifacts as a first-class input
+
+## What this does not do
+
+- It does not call any LLM API itself - extraction is deterministic
+  (regex/heuristic based). Synthesis on top of the extracted evidence is
+  up to you (e.g. feed a session pack or project summary to your
+  assistant of choice).
+- It does not modify, upload, or share your chat history anywhere. Every
+  stage reads local files and writes local files.
+- It does not require or use any credentials beyond your existing `ssh`
+  setup for the (optional, usually unnecessary - see above) remote sync
+  path.
+
+---
+
+## Setup
+
+Requires Python 3.10 or newer.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate       # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+## Pipeline
+
+### Phase A – Discovery
+
+Locate AI-generated artifacts on this machine, both the legacy
+`chatSessions/*.json` files and `session-store.db`. Optionally also
+syncs data from SSH-reachable remote hosts - see
+[discovery/README.md](discovery/README.md), though in most cases you
+won't need this: Remote-SSH sessions are already captured locally and
+attributed automatically (see [catalog/README.md](catalog/README.md)).
+
+Output:
+
+- artifact inventories
+
+---
+
+### Phase B – Catalog
+
+Identify sessions and conversations.
+
+Output:
+
+- session catalog
+
+---
+
+### Phase C – Extraction
+
+Normalize all sessions into a common schema.
+
+Output:
+
+- normalized sessions
+
+---
+
+### Phase D – Distillation
+
+Derive structured project knowledge.
+
+Pipeline (all invoked in-process by `extractors/build_all_session_packs.py`):
+
+1. `extractors/extract_entities.py`
+2. `extractors/detect_workstreams.py`
+3. `extractors/detect_entity_shifts.py`
+4. `extractors/extract_decisions.py`
+5. `extractors/cluster_decisions.py`
+6. `extractors/extract_project_facts.py`
+7. `extractors/build_session_pack.py`
+
+Each script accepts a single positional `session_id` argument and
+may be run standalone for per-session debugging.
+
+Outputs:
+
+- entities
+- workstreams
+- phase shifts
+- decision clusters
+- evidence packs
+- session packs (`outputs/session_packs/<session>.json`) — the canonical
+  contract consumed by the linker
+
+---
+
+### Phase E – Knowledge Base
+
+Aggregate project packs across sessions.
+
+Output:
+
+- project graph
+- searchable KB
+- timeline reconstruction
+- architecture memory
+
+---
+
+## Design Principle
+
+Deterministic extractors identify:
+
+- entities
+- phases
+- decisions
+- evidence
+
+LLMs perform:
+
+- synthesis
+- summarization
+- project reconstruction
+- cross-session linking
+
+The extractors reduce token volume and preserve evidence.
+
+The LLM interprets the evidence.
+
+## Current limitations
+
+- GitHub Copilot Chat is currently the only supported and extensively tested
+  source. The roadmap items above require independent discovery and parsing
+  adapters, synthetic cross-platform fixtures, schema-version detection, and
+  graceful handling of provider updates.
+- Copilot's on-disk formats are implementation details and can change between
+  VS Code/Copilot releases. The project handles the legacy JSON format and the
+  currently known SQLite schema, but future versions may require adapter work.
+- Entity and decision extraction is heuristic and primarily tuned for
+  English-language software-engineering conversations. It is evidence
+  reduction, not semantic understanding.
+- Cross-session linking uses lexical overlap and connected components. Generic
+  filenames or themes can occasionally merge neighboring projects, while
+  sessions with different vocabulary can remain separate.
+- The default catalog sends only sessions with at least 30 requests into the
+  downstream pipeline. Adjust `PROJECT_MIN_REQUESTS` in `catalog/config.py` if
+  that cutoff does not fit your chat habits.
+- Generated data is not encrypted or access-controlled. Anyone who can read
+  the output directories can read the underlying excerpts.
+
+---
+
+## Running the pipeline
+
+### Single entrypoint (recommended)
+
+```bash
+python run_pipeline.py
+```
+
+Runs catalog → normalize → extractors → linkers → search in order,
+stopping at the first failure (later stages depend on earlier ones'
+output). Writes `outputs/run_pipeline_summary.json`.
+
+Useful flags:
+
+```bash
+python run_pipeline.py --with-discovery   # also run discovery/ first (SSH scanning included)
+python run_pipeline.py --only normalize   # run a single stage
+python run_pipeline.py --force            # re-process every session, ignoring the incremental cache
+```
+
+`discovery/` is skipped by default — it's a diagnostic/inventory step
+that nothing downstream depends on (`catalog/` scans the OS chat
+storage locations directly).
+
+### Incremental runs
+
+`normalize` and `extractors` skip sessions that are already up to date
+(same `request_count` as last time / session pack newer than its
+normalized input), so re-running the pipeline after a few more chats
+only (re)processes what actually changed. Pass `--force` to bypass this
+and reprocess everything.
+
+### Stage-by-stage (for debugging)
+
+Each stage still has its own `main()` and can be run independently from
+its own directory:
+
+```bash
+# 1. Discovery (optional, purely informational)
+cd discovery && python build_source_inventory.py
+
+# 2. Catalog: scan workspaceStorage, classify sessions, produce project_chats.csv
+cd catalog && python build_catalog.py
+
+# 3. Normalize: convert project sessions into the canonical schema
+cd normalize && python build_normalized_sessions.py
+
+# 4. Extract: run all 7 extraction stages for every normalized session
+cd extractors && python build_all_session_packs.py
+
+# 5. Link: build the cross-session project graph
+cd linkers && python cross_session_project_linker.py
+
+# 6. Search index: build the full-text index over turns/evidence/projects
+cd search && python build_search_index.py
+```
+
+## Searching the knowledge base
+
+```bash
+cd search
+python search_kb.py "cache invalidation"
+python search_kb.py "API design" --kind evidence --limit 20
+```
+
+See [search/README.md](search/README.md) for details. The index
+(`outputs/kb_search_index.db`) is built automatically by
+`run_pipeline.py` and rebuilds fast, so there's no staleness to worry
+about.
+
+## Browsing the knowledge base
+
+A small static page for browsing projects → sessions → session packs
+lives in [webui/](webui/README.md):
+
+```bash
+python -m http.server 8000 --bind 127.0.0.1
+# open http://localhost:8000/webui/
+```
+
+## Tests
+
+A minimal fixture-based regression suite lives under `tests/`:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Privacy note
+
+This tool reads your real conversation history, which may include
+proprietary code, internal hostnames, or other sensitive content pasted
+into a chat. `discovery/remote_cache/`, `catalog/outputs/`, `normalized/`,
+`outputs/`, `reports/`, and `inventories/` are all generated locally and
+are already listed in `.gitignore` - only the pipeline code itself is meant
+to be published. `discovery/remote_hosts.yaml` (if you create one) typically
+contains internal hostnames too, and is gitignored for the same reason; only
+commit `discovery/remote_hosts.example.yaml`. Review anything under those
+folders before ever loosening that exclusion.
+
+The browser UI contains raw excerpts from your chats. Bind the development
+server to `127.0.0.1` as shown above; Python's default HTTP-server binding can
+otherwise make those files reachable from other machines on your network.

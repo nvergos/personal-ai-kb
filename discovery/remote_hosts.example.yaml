@@ -1,0 +1,21 @@
+# Copy this file to remote_hosts.yaml (already git-ignored) and list the
+# machines you SSH into that you also use VS Code Remote-SSH against.
+#
+# Most VS Code Remote-SSH chat history is already stored on the client and
+# needs no remote sync. This optional configuration covers environments such
+# as code-server where chat storage exists only on a remote machine.
+#
+# `host` can be anything `ssh` accepts: an alias from ~/.ssh/config,
+# or a literal user@hostname. Key-based auth is assumed - this tool never
+# handles or stores passwords.
+
+hosts:
+  - alias: dev-vm
+    host: dev-vm
+
+  # Example with an explicit user@hostname and a non-default remote path
+  # (e.g. a machine where VS Code Server was installed under a custom
+  # HOME, or a container mounted at a different location).
+  # - alias: gpu-box
+  #   host: ubuntu@10.0.0.42
+  #   remote_user_dir: /home/ubuntu/.vscode-server/data/User

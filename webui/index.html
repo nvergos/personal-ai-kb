@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <title>Personal AI KB — Project Browser</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        :root {
+            color-scheme: light dark;
+            --border: #d0d0d0;
+            --muted: #666;
+            --accent: #2b6cb0;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif;
+            margin: 0;
+            display: flex;
+            height: 100vh;
+        }
+
+        #sidebar {
+            width: 340px;
+            min-width: 260px;
+            border-right: 1px solid var(--border);
+            overflow-y: auto;
+            padding: 12px;
+        }
+
+        #main {
+            flex: 1;
+            overflow-y: auto;
+            padding: 24px;
+        }
+
+        h1 {
+            font-size: 1.1rem;
+            margin: 0 0 12px;
+        }
+
+        input#filter {
+            width: 100%;
+            padding: 6px 8px;
+            margin-bottom: 10px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+        }
+
+        .project-item {
+            padding: 8px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-bottom: 4px;
+        }
+
+        .project-item:hover {
+            background: rgba(43, 108, 176, 0.1);
+        }
+
+        .project-item.active {
+            background: rgba(43, 108, 176, 0.2);
+        }
+
+        .project-item .name {
+            font-weight: 600;
+        }
+
+        .project-item .meta {
+            font-size: 0.8rem;
+            color: var(--muted);
+        }
+
+        .chip {
+            display: inline-block;
+            font-size: 0.75rem;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(43, 108, 176, 0.12);
+            color: var(--accent);
+            margin: 2px 4px 2px 0;
+        }
+
+        .session-link {
+            display: block;
+            padding: 6px 0;
+            cursor: pointer;
+            color: var(--accent);
+            text-decoration: underline;
+        }
+
+        section {
+            margin-bottom: 24px;
+        }
+
+        .excerpt {
+            border-left: 3px solid var(--border);
+            padding: 6px 10px;
+            margin: 6px 0;
+            font-size: 0.9rem;
+            white-space: pre-wrap;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+        }
+
+        td,
+        th {
+            border-bottom: 1px solid var(--border);
+            padding: 4px 6px;
+            text-align: left;
+            font-size: 0.85rem;
+        }
+
+        #placeholder {
+            color: var(--muted);
+        }
+
+        #status {
+            color: var(--muted);
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="sidebar">
+        <h1>Projects</h1>
+        <input id="filter" type="text" placeholder="Filter projects..." />
+        <div id="project-list"></div>
+        <p id="status"></p>
+    </div>
+    <div id="main">
+        <p id="placeholder">Select a project on the left, then a session, to browse its knowledge-base pack.</p>
+    </div>
+
+    <script>
+        const PROJECTS_URL = "../outputs/project_graph/projects.json";
+        const SESSION_PACK_URL = (id) => `../outputs/session_packs/${id}.json`;
+
+        let projects = [];
+
+        function el(tag, attrs = {}, children = []) {
+            const node = document.createElement(tag);
+            for (const [k, v] of Object.entries(attrs)) {
+                if (k === "class") node.className = v;
+                else if (k === "text") node.textContent = v;
+                else node.setAttribute(k, v);
+            }
+            for (const child of [].concat(children)) {
+                if (child) node.appendChild(child);
+            }
+            return node;
+        }
+
+        function renderChips(items, limit = 12) {
+            const wrap = el("div");
+            (items || []).slice(0, limit).forEach((item) => {
+                wrap.appendChild(el("span", { class: "chip", text: item }));
+            });
+            if ((items || []).length > limit) {
+                wrap.appendChild(
+                    el("span", { class: "chip", text: `+${items.length - limit} more` })
+                );
+            }
+            return wrap;
+        }
+
+        function renderProjectList(filterText = "") {
+            const list = document.getElementById("project-list");
+            list.innerHTML = "";
+            const needle = filterText.trim().toLowerCase();
+
+            projects
+                .filter((p) => !needle || p.project_name.toLowerCase().includes(needle) ||
+                    (p.themes || []).some((t) => t.toLowerCase().includes(needle)))
+                .forEach((p) => {
+                    const item = el("div", { class: "project-item" }, [
+                        el("div", { class: "name", text: `${p.project_name}` }),
+                        el("div", { class: "meta", text: `${p.project_id} · ${p.session_count} session(s)` }),
+                    ]);
+                    item.addEventListener("click", () => selectProject(p, item));
+                    list.appendChild(item);
+                });
+        }
+
+        function selectProject(project, itemNode) {
+            document
+                .querySelectorAll(".project-item")
+                .forEach((n) => n.classList.remove("active"));
+            if (itemNode) itemNode.classList.add("active");
+
+            const main = document.getElementById("main");
+            main.innerHTML = "";
+
+            main.appendChild(el("h2", { text: project.project_name }));
+            main.appendChild(el("p", { text: `${project.project_id} · ${project.session_count} session(s)` }));
+
+            const themesSection = el("section", {}, [
+                el("h3", { text: "Themes" }),
+                renderChips(project.themes),
+            ]);
+            main.appendChild(themesSection);
+
+            const sessionsSection = el("section", {}, [el("h3", { text: "Sessions" })]);
+            (project.sessions || []).forEach((sessionId) => {
+                const link = el("span", { class: "session-link", text: sessionId });
+                link.addEventListener("click", () => loadSessionPack(sessionId));
+                sessionsSection.appendChild(link);
+            });
+            main.appendChild(sessionsSection);
+
+            const artifactsSection = el("section", {}, [
+                el("h3", { text: `Artifacts (${(project.artifacts || []).length})` }),
+                renderChips(project.artifacts, 40),
+            ]);
+            main.appendChild(artifactsSection);
+
+            main.appendChild(el("div", { id: "session-detail" }));
+        }
+
+        async function loadSessionPack(sessionId) {
+            const detail = document.getElementById("session-detail");
+            detail.innerHTML = "";
+            detail.appendChild(el("p", { class: "meta", text: `Loading ${sessionId}...` }));
+
+            try {
+                const resp = await fetch(SESSION_PACK_URL(sessionId));
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const pack = await resp.json();
+                renderSessionPack(pack);
+            } catch (err) {
+                detail.innerHTML = "";
+                detail.appendChild(
+                    el("p", {
+                        text:
+                            `Could not load session pack for ${sessionId}: ${err}. ` +
+                            `Make sure you're serving this folder over HTTP (see webui/README.md), not opening it as a file:// URL.`,
+                    })
+                );
+            }
+        }
+
+        function renderSessionPack(pack) {
+            const detail = document.getElementById("session-detail");
+            detail.innerHTML = "";
+
+            const meta = pack.metadata || {};
+            detail.appendChild(el("h3", { text: meta.title || pack.session_id }));
+            detail.appendChild(
+                el("p", {
+                    class: "meta",
+                    text: `${pack.session_id} · ${meta.request_count || 0} turns · source: ${meta.source_type || "?"}`,
+                })
+            );
+
+            detail.appendChild(el("h4", { text: "Themes" }));
+            detail.appendChild(renderChips(pack.themes));
+
+            if ((pack.decision_clusters || []).length) {
+                detail.appendChild(el("h4", { text: "Decision clusters" }));
+                const table = el("table");
+                table.appendChild(
+                    el("tr", {}, [
+                        el("th", { text: "Topic" }),
+                        el("th", { text: "Decisions" }),
+                        el("th", { text: "Importance" }),
+                    ])
+                );
+                pack.decision_clusters.forEach((cluster) => {
+                    table.appendChild(
+                        el("tr", {}, [
+                            el("td", { text: cluster.topic }),
+                            el("td", { text: cluster.decision_count }),
+                            el("td", { text: cluster.importance }),
+                        ])
+                    );
+                });
+                detail.appendChild(table);
+            }
+
+            if ((pack.evidence_packs || []).length) {
+                detail.appendChild(el("h4", { text: "Evidence excerpts" }));
+                pack.evidence_packs.forEach((evidence) => {
+                    const box = el("div", { class: "excerpt" });
+                    box.appendChild(el("strong", { text: evidence.topic }));
+                    (evidence.representative_excerpts || []).slice(0, 2).forEach((excerpt) => {
+                        box.appendChild(el("p", { text: excerpt }));
+                    });
+                    detail.appendChild(box);
+                });
+            }
+        }
+
+        async function init() {
+            const status = document.getElementById("status");
+            try {
+                const resp = await fetch(PROJECTS_URL);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                projects = await resp.json();
+                status.textContent = `${projects.length} project(s) loaded`;
+                renderProjectList();
+            } catch (err) {
+                status.textContent = `Failed to load projects.json: ${err}`;
+                document.getElementById("placeholder").textContent =
+                    "Could not load outputs/project_graph/projects.json. Serve this folder over HTTP " +
+                    "(see webui/README.md) rather than opening index.html directly, and make sure the " +
+                    "pipeline has been run at least once.";
+            }
+        }
+
+        document.getElementById("filter").addEventListener("input", (e) => {
+            renderProjectList(e.target.value);
+        });
+
+        init();
+    </script>
+</body>
+
+</html>
