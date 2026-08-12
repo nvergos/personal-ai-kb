@@ -71,10 +71,8 @@ def _load_chat_metadata(session_id: str) -> dict:
         "last_message_date": chat.get("last_message_date"),
         "request_count": chat.get("request_count"),
         "source_type": chat.get("source_type"),
-        "cwd": chat.get("cwd"),
         "repository": chat.get("repository") or chat.get("repository_url"),
         "branch": chat.get("branch"),
-        "cwd": chat.get("cwd"),
         "files_touched": chat.get("files_touched") or [],
     }
 

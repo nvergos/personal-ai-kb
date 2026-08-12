@@ -54,9 +54,15 @@ def _workspace_folder_for_chat(input_file: Path) -> Path | None:
     try:
         data = json.loads(workspace_json.read_text(encoding="utf-8"))
         folder = data.get("folder")
-        if not isinstance(folder, str) or not folder.startswith("file:///"):
+        if not isinstance(folder, str) or not folder.startswith("file://"):
             return None
-        return Path(urllib.parse.unquote(folder.removeprefix("file:///")))
+        parsed = urllib.parse.urlparse(folder)
+        path = urllib.parse.unquote(parsed.path)
+        if parsed.netloc:
+            path = f"//{parsed.netloc}{path}"
+        if sys.platform == "win32" and path.startswith("/"):
+            path = path[1:]
+        return Path(path)
     except (OSError, ValueError):
         return None
 
