@@ -1,0 +1,18 @@
+[
+  {
+    "project_id": "project-001",
+    "project_name": "TrailMix API",
+    "session_count": 2,
+    "sessions": ["demo-api-design", "demo-observability"],
+    "themes": ["API design", "authentication", "observability", "testing"],
+    "artifacts": ["src/api/routes.py", "src/auth/tokens.py", "tests/test_routes.py", "docs/adr-003.md"]
+  },
+  {
+    "project_id": "project-002",
+    "project_name": "Inventory Dashboard",
+    "session_count": 1,
+    "sessions": ["demo-dashboard-performance"],
+    "themes": ["performance", "caching", "accessibility"],
+    "artifacts": ["web/dashboard.ts", "web/cache.ts", "web/dashboard.test.ts"]
+  }
+]

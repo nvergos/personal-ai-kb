@@ -25,6 +25,22 @@ personal knowledge base.
 > change between releases, and discovery paths vary across Windows, macOS,
 > Linux, remote hosts, and application variants.
 
+## Synthetic demo
+
+The repository includes a safe, fictional dataset for previewing the Web UI.
+It contains no real conversations, company names, repositories, hosts, or
+credentials.
+
+![Personal AI KB synthetic Web UI demo](docs/images/synthetic-webui-demo.jpg)
+
+```bash
+python -m http.server 8000 --bind 127.0.0.1
+```
+
+Then open <http://localhost:8000/webui/?demo=1>. The visible **Synthetic
+demo** banner confirms that the UI is reading only committed fictional fixtures
+from `webui/demo-data/`, never your ignored local pipeline outputs.
+
 Implemented today:
 
 - GitHub Copilot Chat, legacy per-workspace `chatSessions/*.json` files

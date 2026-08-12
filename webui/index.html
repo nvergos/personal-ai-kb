@@ -126,6 +126,23 @@
             color: var(--muted);
             font-size: 0.85rem;
         }
+
+        #demo-banner {
+            display: none;
+            position: fixed;
+            top: 12px;
+            right: 24px;
+            z-index: 10;
+            max-width: min(680px, calc(100vw - 400px));
+            padding: 10px 12px;
+            border: 1px solid #b7791f;
+            border-radius: 6px;
+            background: rgba(236, 201, 75, 0.14);
+        }
+
+        body.demo-mode #main {
+            padding-top: 72px;
+        }
     </style>
 </head>
 
@@ -136,13 +153,22 @@
         <div id="project-list"></div>
         <p id="status"></p>
     </div>
+    <div id="demo-banner">
+        <strong>Synthetic demo</strong> — all projects, sessions, and excerpts
+        on this page are fictional and contain no real chat data.
+    </div>
     <div id="main">
         <p id="placeholder">Select a project on the left, then a session, to browse its knowledge-base pack.</p>
     </div>
 
     <script>
-        const PROJECTS_URL = "../outputs/project_graph/projects.json";
-        const SESSION_PACK_URL = (id) => `../outputs/session_packs/${id}.json`;
+        const DEMO_MODE = new URLSearchParams(window.location.search).get("demo") === "1";
+        const PROJECTS_URL = DEMO_MODE
+            ? "demo-data/projects.json"
+            : "../outputs/project_graph/projects.json";
+        const SESSION_PACK_URL = (id) => DEMO_MODE
+            ? `demo-data/session_packs/${id}.json`
+            : `../outputs/session_packs/${id}.json`;
 
         let projects = [];
 
@@ -300,11 +326,16 @@
 
         async function init() {
             const status = document.getElementById("status");
+            if (DEMO_MODE) {
+                document.getElementById("demo-banner").style.display = "block";
+                document.body.classList.add("demo-mode");
+                document.title = "Personal AI KB — Synthetic Demo";
+            }
             try {
                 const resp = await fetch(PROJECTS_URL);
                 if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
                 projects = await resp.json();
-                status.textContent = `${projects.length} project(s) loaded`;
+                status.textContent = `${projects.length} project(s) loaded${DEMO_MODE ? " · synthetic demo" : ""}`;
                 renderProjectList();
             } catch (err) {
                 status.textContent = `Failed to load projects.json: ${err}`;

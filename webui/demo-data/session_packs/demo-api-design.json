@@ -1,0 +1,30 @@
+{
+  "session_id": "demo-api-design",
+  "metadata": {
+    "title": "Design the TrailMix API",
+    "request_count": 42,
+    "source_type": "synthetic_github_copilot_demo"
+  },
+  "themes": ["API design", "authentication", "testing"],
+  "decision_clusters": [
+    {"topic": "API design", "decision_count": 4, "importance": 5},
+    {"topic": "Authentication", "decision_count": 3, "importance": 5},
+    {"topic": "Test strategy", "decision_count": 2, "importance": 4}
+  ],
+  "evidence_packs": [
+    {
+      "topic": "API design",
+      "representative_excerpts": [
+        "Use resource-oriented routes and cursor pagination so large trail collections remain predictable.",
+        "Return a stable error envelope with a request ID and machine-readable error code."
+      ]
+    },
+    {
+      "topic": "Authentication",
+      "representative_excerpts": [
+        "Keep access tokens short-lived and rotate refresh tokens after every successful exchange.",
+        "The API middleware should reject missing audience and issuer claims before route handling."
+      ]
+    }
+  ]
+}

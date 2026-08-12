@@ -1,0 +1,22 @@
+{
+  "session_id": "demo-dashboard-performance",
+  "metadata": {
+    "title": "Improve dashboard responsiveness",
+    "request_count": 36,
+    "source_type": "synthetic_github_copilot_demo"
+  },
+  "themes": ["performance", "caching", "accessibility"],
+  "decision_clusters": [
+    {"topic": "Caching", "decision_count": 3, "importance": 4},
+    {"topic": "Accessibility", "decision_count": 2, "importance": 4}
+  ],
+  "evidence_packs": [
+    {
+      "topic": "Caching",
+      "representative_excerpts": [
+        "Cache aggregate inventory counts for 30 seconds and invalidate after successful mutations.",
+        "Render the previous result while refreshing so filter changes do not blank the dashboard."
+      ]
+    }
+  ]
+}

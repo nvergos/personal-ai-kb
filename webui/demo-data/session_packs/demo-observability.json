@@ -1,0 +1,22 @@
+{
+  "session_id": "demo-observability",
+  "metadata": {
+    "title": "Add production observability",
+    "request_count": 31,
+    "source_type": "synthetic_github_copilot_demo"
+  },
+  "themes": ["observability", "structured logging", "service health"],
+  "decision_clusters": [
+    {"topic": "Telemetry", "decision_count": 3, "importance": 5},
+    {"topic": "Health checks", "decision_count": 2, "importance": 4}
+  ],
+  "evidence_packs": [
+    {
+      "topic": "Telemetry",
+      "representative_excerpts": [
+        "Propagate one correlation ID through logs, traces, and downstream requests.",
+        "Measure latency by route and status class without recording request bodies."
+      ]
+    }
+  ]
+}
