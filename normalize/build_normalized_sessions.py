@@ -43,7 +43,15 @@ from config import (
     SUMMARY_FILE,
 )
 from normalize_session import normalize_file
+from normalize_session_store import normalize_session_store_session
 from normalize_session_store import normalize_to_file as normalize_session_store_file
+
+
+def _parse_session_store_ref(value: object) -> tuple[Path, str] | None:
+    if not isinstance(value, str) or not value.startswith(SESSION_STORE_PREFIX):
+        return None
+    db_path, session_id = value[len(SESSION_STORE_PREFIX) :].split("::", 1)
+    return Path(db_path), session_id
 
 
 def load_project_sessions(include_high_value: bool = False) -> pd.DataFrame:
@@ -167,19 +175,27 @@ def main(argv=None) -> int:
             continue
 
         try:
-            if isinstance(raw_path, str) and raw_path.startswith(SESSION_STORE_PREFIX):
-                db_path_str, session_id = raw_path[len(SESSION_STORE_PREFIX) :].split(
-                    "::", 1
-                )
+            store_ref = _parse_session_store_ref(raw_path)
+            if store_ref is not None:
                 output_file = normalize_session_store_file(
-                    db_path=Path(db_path_str),
-                    session_id=session_id,
+                    db_path=store_ref[0],
+                    session_id=store_ref[1],
                     output_dir=OUTPUT_DIR,
                 )
             else:
+                enrichment_ref = _parse_session_store_ref(
+                    getattr(row, "session_store_ref", None)
+                )
+                store_session = None
+                if enrichment_ref is not None:
+                    try:
+                        store_session = normalize_session_store_session(*enrichment_ref)
+                    except Exception as exc:
+                        print(f"[WARN] session-store enrichment skipped: {exc}")
                 output_file = normalize_file(
                     input_file=Path(raw_path),
                     output_dir=OUTPUT_DIR,
+                    store_session=store_session,
                 )
 
             success_count += 1

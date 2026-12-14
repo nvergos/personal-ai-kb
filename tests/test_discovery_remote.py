@@ -126,6 +126,63 @@ class LoadHostsTests(unittest.TestCase):
         self.assertEqual(extracted, 0)
         self.assertFalse((cache_dir.parent / "outside.txt").exists())
 
+    def _sync_with_listing(self, vscode_listing: bytes, cli_listing: bytes):
+        def fake_ssh(_host, command):
+            if command.startswith("printf"):
+                stdout = b"/home/example"
+            elif ".copilot" in command and "workspaceStorage" not in command:
+                stdout = cli_listing
+            else:
+                stdout = vscode_listing
+            return subprocess.CompletedProcess([], 0, stdout=stdout, stderr=b"")
+
+        pulls = []
+
+        def fake_pull(_host, remote_dir, paths, _local_dir):
+            pulls.append((remote_dir, list(paths)))
+            return len(paths)
+
+        with (
+            mock.patch.object(self.remote, "_ssh", side_effect=fake_ssh),
+            mock.patch.object(self.remote, "_tar_pull", side_effect=fake_pull),
+        ):
+            row = self.remote.sync_host({"alias": "dev-vm", "host": "dev-vm"})
+        return row, pulls
+
+    def test_host_without_vscode_data_is_not_an_error(self) -> None:
+        row, _ = self._sync_with_listing(b"", b"")
+
+        self.assertEqual(row["error"], "")
+        self.assertTrue(row["reachable"])
+        self.assertEqual(row["chat_files_synced"], 0)
+
+    def test_syncs_jsonl_chats_and_cli_store_from_home(self) -> None:
+        row, pulls = self._sync_with_listing(
+            b"workspaceStorage/w/chatSessions/a.jsonl\n",
+            b".copilot/session-store.db\n",
+        )
+
+        self.assertEqual(row["error"], "")
+        self.assertEqual(
+            pulls,
+            [
+                (
+                    "/home/example/.vscode-server/data/User",
+                    ["workspaceStorage/w/chatSessions/a.jsonl"],
+                ),
+                ("/home/example", [".copilot/session-store.db"]),
+            ],
+        )
+
+    def test_vscode_discovery_tolerates_missing_user_dir(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
+        with mock.patch.object(self.remote, "_ssh", return_value=completed) as ssh:
+            self.remote._remote_find_session_files("dev-vm", "/missing")
+
+        command = ssh.call_args.args[1]
+        self.assertTrue(command.startswith("if cd /missing 2>/dev/null; then"))
+        self.assertIn("*.jsonl", command)
+
 
 class DiscoverWorkspaceRootsTests(unittest.TestCase):
     def setUp(self) -> None:

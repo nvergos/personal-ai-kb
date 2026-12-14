@@ -10,11 +10,15 @@ path covers environments such as code-server where session data exists only
 under `~/.vscode-server/data/User/` on a remote host.
 
 Using the project's declared dependencies, this script reads each host listed
-in `remote_hosts.yaml`, finds legacy chat JSON plus the SQLite session store,
-streams only those files back with `tar` over the existing SSH connection, and
+in `remote_hosts.yaml`, finds VS Code chat session files (`.json` and
+`.jsonl`) plus VS Code's SQLite session store under the remote VS Code user
+dir, and the GitHub Copilot CLI session store under `~/.copilot/`. It
+streams only those files back with `tar` over the existing SSH connection and
 stages them under `discovery/remote_cache/<alias>/`. The catalog then
 scans that cache exactly like a local workspaceStorage root
-(see `catalog.config.discover_workspace_roots`).
+(see `catalog.config.discover_workspace_roots`). Hosts where VS Code Server
+was never used have no VS Code data, which is reported as zero files rather
+than an error.
 
 Configuration
 -------------
@@ -56,7 +60,22 @@ from config import (
 
 REMOTE_SESSIONS_INVENTORY = INVENTORY_DIR / "remote_sessions_inventory.csv"
 SSH_TIMEOUT_SECONDS = 15
+# Chat transcripts can be hundreds of MB, so file transfers get far longer
+# than the connection/discovery commands.
+TRANSFER_TIMEOUT_SECONDS = 600
 _SAFE_ALIAS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+VSCODE_STORE_FILES = (
+    "globalStorage/github.copilot-chat/session-store.db",
+    "globalStorage/github.copilot-chat/session-store.db-wal",
+    "globalStorage/github.copilot-chat/session-store.db-shm",
+)
+# GitHub Copilot CLI keeps its own session store under ~/.copilot.
+CLI_STORE_FILES = (
+    ".copilot/session-store.db",
+    ".copilot/session-store.db-wal",
+    ".copilot/session-store.db-shm",
+)
 
 
 def load_hosts(hosts_file: Path = REMOTE_HOSTS_FILE) -> list[dict]:
@@ -96,22 +115,43 @@ def _ssh(host: str, remote_command: str) -> subprocess.CompletedProcess:
         )
 
 
-def _remote_find_session_files(host: str, remote_dir: str) -> list[str]:
-    """Return the minimal set of session files needed by the catalog."""
-    command = (
-        f"cd {shlex.quote(remote_dir)} && "
-        "{ find workspaceStorage -type f -path '*/chatSessions/*.json' 2>/dev/null; "
-        "for file in globalStorage/github.copilot-chat/session-store.db "
-        "globalStorage/github.copilot-chat/session-store.db-wal "
-        "globalStorage/github.copilot-chat/session-store.db-shm; do "
-        'test ! -f "$file" || printf \'%s\\n\' "$file"; done; }'
+def _existing_files_command(paths: tuple[str, ...]) -> str:
+    quoted = " ".join(shlex.quote(path) for path in paths)
+    return (
+        f'for file in {quoted}; do test ! -f "$file" || printf \'%s\\n\' "$file"; done'
     )
+
+
+def _remote_list(host: str, command: str) -> list[str]:
     result = _ssh(host, command)
     if result.returncode != 0:
         raise RuntimeError("remote session-file discovery failed")
     text = result.stdout.decode("utf-8", errors="replace")
     paths = [line.strip() for line in text.splitlines() if line.strip()]
     return [path for path in paths if _is_safe_relative_path(path)]
+
+
+def _remote_find_session_files(host: str, remote_dir: str) -> list[str]:
+    """Return VS Code chat files and session store, relative to remote_dir.
+
+    A host without `remote_dir` (VS Code Server never used there) simply
+    has no VS Code sessions - that is not an error.
+    """
+    command = (
+        f"if cd {shlex.quote(remote_dir)} 2>/dev/null; then "
+        "find workspaceStorage -type f -path '*/chatSessions/*' "
+        "\\( -name '*.json' -o -name '*.jsonl' \\) 2>/dev/null; "
+        f"{_existing_files_command(VSCODE_STORE_FILES)}; fi"
+    )
+    return _remote_list(host, command)
+
+
+def _remote_find_cli_files(host: str, remote_home: str) -> list[str]:
+    """Return the Copilot CLI session store files, relative to remote_home."""
+    command = (
+        f"cd {shlex.quote(remote_home)} && {_existing_files_command(CLI_STORE_FILES)}"
+    )
+    return _remote_list(host, command)
 
 
 def _is_safe_relative_path(value: str) -> bool:
@@ -181,7 +221,7 @@ def _tar_pull(
             ],
             input=file_list.encode("utf-8"),
             capture_output=True,
-            timeout=SSH_TIMEOUT_SECONDS * 4,
+            timeout=TRANSFER_TIMEOUT_SECONDS,
             check=False,
         )
     except subprocess.TimeoutExpired:
@@ -195,17 +235,16 @@ def _tar_pull(
         return 0
 
 
-def _resolve_remote_dir(host: str, configured: str) -> str | None:
-    """Resolve ``$HOME``/``~`` without interpolating config into a shell."""
-
+def _remote_home(host: str) -> str | None:
     result = _ssh(host, 'printf "%s" "$HOME"')
     if result.returncode != 0:
         return None
 
     remote_home = result.stdout.decode("utf-8", errors="replace").strip()
-    if not remote_home.startswith("/"):
-        return None
+    return remote_home if remote_home.startswith("/") else None
 
+
+def _expand_remote_dir(remote_home: str, configured: str) -> str | None:
     if configured == "$HOME" or configured == "~":
         return remote_home
     if configured.startswith("$HOME/"):
@@ -215,6 +254,15 @@ def _resolve_remote_dir(host: str, configured: str) -> str | None:
     if configured.startswith("/"):
         return configured
     return None
+
+
+def _resolve_remote_dir(host: str, configured: str) -> str | None:
+    """Resolve ``$HOME``/``~`` without interpolating config into a shell."""
+
+    remote_home = _remote_home(host)
+    if remote_home is None:
+        return None
+    return _expand_remote_dir(remote_home, configured)
 
 
 def sync_host(host_config: dict) -> dict:
@@ -229,6 +277,7 @@ def sync_host(host_config: dict) -> dict:
         "reachable": False,
         "chat_files_synced": 0,
         "session_store_synced": False,
+        "cli_session_store_synced": False,
         "error": "",
     }
 
@@ -249,9 +298,14 @@ def sync_host(host_config: dict) -> dict:
         row["error"] = "invalid 'remote_user_dir'"
         return row
 
-    resolved_dir = _resolve_remote_dir(host, remote_dir)
-    if resolved_dir is None:
+    remote_home = _remote_home(host)
+    if remote_home is None:
         row["error"] = "ssh connection failed"
+        return row
+
+    resolved_dir = _expand_remote_dir(remote_home, remote_dir)
+    if resolved_dir is None:
+        row["error"] = "invalid 'remote_user_dir'"
         return row
 
     row["reachable"] = True
@@ -261,23 +315,28 @@ def sync_host(host_config: dict) -> dict:
 
     try:
         session_files = _remote_find_session_files(host, resolved_dir)
+        cli_files = _remote_find_cli_files(host, remote_home)
     except RuntimeError as exc:
         row["error"] = str(exc)
         return row
 
     pulled_count = _tar_pull(host, resolved_dir, session_files, local_host_dir)
-    if session_files and pulled_count != len(session_files):
-        row["error"] = (
-            f"remote sync incomplete ({pulled_count}/{len(session_files)} files)"
-        )
+    pulled_count += _tar_pull(host, remote_home, cli_files, local_host_dir)
+    expected_count = len(session_files) + len(cli_files)
+    if pulled_count != expected_count:
+        row["error"] = f"remote sync incomplete ({pulled_count}/{expected_count} files)"
         return row
     row["chat_files_synced"] = sum(
-        path.endswith(".json") and (local_host_dir / path).is_file()
+        path.endswith((".json", ".jsonl")) and (local_host_dir / path).is_file()
         for path in session_files
     )
-    store_path = "globalStorage/github.copilot-chat/session-store.db"
     row["session_store_synced"] = (
-        store_path in session_files and (local_host_dir / store_path).exists()
+        VSCODE_STORE_FILES[0] in session_files
+        and (local_host_dir / VSCODE_STORE_FILES[0]).exists()
+    )
+    row["cli_session_store_synced"] = (
+        CLI_STORE_FILES[0] in cli_files
+        and (local_host_dir / CLI_STORE_FILES[0]).exists()
     )
 
     return row
@@ -319,7 +378,8 @@ def main() -> int:
         else:
             print(
                 f"  [OK] {row['chat_files_synced']} chat session file(s), "
-                f"session store synced={row['session_store_synced']}"
+                f"VS Code session store synced={row['session_store_synced']}, "
+                f"Copilot CLI session store synced={row['cli_session_store_synced']}"
             )
 
     pd.DataFrame(rows).to_csv(REMOTE_SESSIONS_INVENTORY, index=False)

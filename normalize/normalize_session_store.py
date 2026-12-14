@@ -113,10 +113,11 @@ def normalize_session_store_session(db_path: Path, session_id: str) -> dict:
     try:
         cur = conn.cursor()
 
+        # SELECT * because the VS Code and Copilot CLI stores have slightly
+        # different `sessions` columns (e.g. only VS Code has agent_name).
         session_rows = _rows(
             cur,
-            "SELECT cwd, repository, branch, host_type, summary, agent_name, "
-            "created_at, updated_at FROM sessions WHERE id = ?",
+            "SELECT * FROM sessions WHERE id = ?",
             (session_id,),
         )
         if not session_rows:

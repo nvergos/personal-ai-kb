@@ -49,13 +49,16 @@ Source files are then read directly from the locations recorded in the catalog.
 
 ## normalize_session.py
 
-Normalize a single raw chat session from the legacy per-workspace
-`chatSessions/*.json` format.
+Normalize a single raw chat session file from the per-workspace
+`chatSessions/` folder: either the current `*.jsonl` mutation log (replayed
+by `chat_session_log.py` exactly as VS Code does) or a legacy `*.json`
+snapshot. If the catalog recorded a `session_store_ref` for the session, the
+store's files touched, PR/issue references, and checkpoints are merged in.
 
 Input:
 
 ```text
-Raw Copilot session JSON
+Raw Copilot session file (.jsonl or .json)
 ```
 
 Output:
@@ -70,11 +73,12 @@ This file contains the core transformation logic.
 
 ## normalize_session_store.py
 
-Normalize a session from `session-store.db` - the newer, SQLite-backed
-session/turn store used by current VS Code builds (tables: `sessions`,
-`turns`, `checkpoints`, `session_files`, `session_refs`). Recent chat
-activity increasingly lives here instead of `chatSessions/*.json`, so
-both sources are normalized into the identical canonical schema below.
+Normalize a session from a `session-store.db` - the SQLite-backed
+session/turn store used by VS Code (`globalStorage/github.copilot-chat/`) and
+by GitHub Copilot CLI (`~/.copilot/`), with tables `sessions`, `turns`,
+`checkpoints`, `session_files`, `session_refs`. Sessions that only exist
+here (e.g. Copilot CLI sessions) are normalized into the identical canonical
+schema below.
 
 Input:
 

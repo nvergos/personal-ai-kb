@@ -92,10 +92,11 @@ workspace URI. `catalog/build_chat_catalog.py`'s `resolve_remote_host()`
 detects that URI and attributes the session to the real host automatically
 - no SSH connection required.
 
-This script is kept for the rarer case where the assumption above doesn't
-hold - for example a browser-based `code-server` setup, or a future VS
-Code release that moves the chat extension host back to the remote side.
-If you don't fall into that category, you likely don't need it.
+This script is kept for the cases where the assumption above doesn't
+hold - GitHub Copilot CLI sessions run directly on a VM (stored in the
+VM's `~/.copilot/session-store.db`), a browser-based `code-server` setup,
+or a future VS Code release that moves the chat extension host back to the
+remote side.
 
 Setup:
 
@@ -111,10 +112,13 @@ python discovery/inventory_remote_sessions.py
 ```
 
 This uses your existing `ssh` client (key-based auth, no credentials are read
-or stored) plus remote `tar` to stream only the relevant files - legacy chat
-session JSON and `session-store.db` - back into
+or stored) plus remote `tar` to stream only the relevant files - chat
+session `.json`/`.jsonl` files and VS Code's `session-store.db` from the
+remote VS Code user dir, plus `~/.copilot/session-store.db` - back into
 `discovery/remote_cache/<alias>/`. `catalog/build_chat_catalog.py` then
-scans that cache automatically alongside your local sessions.
+scans that cache automatically alongside your local sessions. A reachable
+host with no VS Code Server data (you only SSH into it) is reported with zero
+files, not as an error.
 
 If `remote_hosts.yaml` doesn't exist, this script is a no-op (exit code 0)
 - remote discovery is entirely optional.

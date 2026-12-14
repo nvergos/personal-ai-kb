@@ -6,7 +6,7 @@ canonical Personal AI KB session format.
 
 Input
 -----
-Raw Copilot chat JSON
+Raw Copilot chat session file (`.json` snapshot or `.jsonl` mutation log)
 
 Output
 ------
@@ -22,6 +22,8 @@ import re
 import sys
 import urllib.parse
 from pathlib import Path
+
+from chat_session_log import last_request_timestamp, load_chat_session
 
 # ============================================================
 # Field-fallback tables
@@ -266,7 +268,8 @@ def normalize_session(source: dict, session_id_fallback: str | None = None) -> d
         "session_id": session_id,
         "title": _first_present(source, _TITLE_KEYS),
         "creation_date": _first_present(source, _CREATED_KEYS),
-        "last_message_date": _first_present(source, _UPDATED_KEYS),
+        "last_message_date": _first_present(source, _UPDATED_KEYS)
+        or last_request_timestamp(source),
         "request_count": len(requests),
         "requests": [],
     }
@@ -305,22 +308,48 @@ def normalize_session(source: dict, session_id_fallback: str | None = None) -> d
 # ============================================================
 
 
-def normalize_file(input_file: Path, output_dir: Path) -> Path:
+_STORE_ENRICHMENT_FIELDS = ("tool_usage", "files_touched", "checkpoints", "refs")
+_STORE_LOCATION_FIELDS = ("repository", "branch", "cwd")
+
+
+def enrich_from_session_store(normalized: dict, store_session: dict) -> dict:
+    """Add session-store-only context (files, refs, checkpoints) to a
+    chat-file session without replacing its richer per-turn transcript."""
+
+    for field in _STORE_ENRICHMENT_FIELDS:
+        value = store_session.get(field)
+        if value:
+            normalized[field] = value
+    for field in _STORE_LOCATION_FIELDS:
+        if not normalized.get(field) and store_session.get(field):
+            normalized[field] = store_session[field]
+    return normalized
+
+
+def normalize_file(
+    input_file: Path,
+    output_dir: Path,
+    store_session: dict | None = None,
+) -> Path:
     """
-    Normalize a single Copilot chat JSON file and write the
-    canonical session JSON to `output_dir`.
+    Normalize a single Copilot chat file (`.json` or `.jsonl`) and write
+    the canonical session JSON to `output_dir`.
 
     The output filename is always `<session_id>.json` where
     `session_id` comes from the source JSON if present, else
     from the input filename stem. This guarantees stable,
     non-colliding filenames.
+
+    `store_session` is an optional normalized session-store.db copy of the
+    same chat whose session-level context is merged in.
     """
 
-    with open(input_file, encoding="utf-8") as f:
-        source = json.load(f)
+    source = load_chat_session(input_file)
 
     normalized = normalize_session(source, session_id_fallback=input_file.stem)
     normalized.update(_git_metadata(_workspace_folder_for_chat(input_file)))
+    if store_session:
+        enrich_from_session_store(normalized, store_session)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     output_file = output_dir / f"{normalized['session_id']}.json"
