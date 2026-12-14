@@ -17,13 +17,16 @@ Usage
     python run_pipeline.py --with-discovery  # also run discovery/build_source_inventory.py first
     python run_pipeline.py --only normalize  # run a single stage
     python run_pipeline.py --force           # bypass incremental skip-if-unchanged logic
+    python run_pipeline.py --serve           # refresh, then browse at http://127.0.0.1:8000/webui/
 
 Notes
 -----
 `discovery/` is NOT run by default. It's a diagnostic/inventory step
 (local workspace + optional SSH remote scanning) that nothing
 downstream depends on - `catalog/` scans the OS chat storage locations
-directly. Pass --with-discovery to include it.
+directly. Pass --with-discovery to include it. A discovery failure, such
+as an unreachable SSH host, is reported as a warning and the remaining
+stages still run with whatever sources were available.
 
 Each stage is invoked as a subprocess with its own directory as `cwd`,
 matching the convention already used by catalog/build_catalog.py, so
@@ -33,15 +36,24 @@ per-stage scripts continue to work unmodified when run directly.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import subprocess
 import sys
 from datetime import datetime, timezone
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
 
 PIPELINE_SUMMARY_FILE = REPO_ROOT / "outputs" / "run_pipeline_summary.json"
+REMOTE_INVENTORY_FILE = REPO_ROOT / "inventories" / "remote_sessions_inventory.csv"
+
+# Nothing downstream depends on discovery, so its failures must not block
+# a refresh of the knowledge base from the sources that were reachable.
+NON_BLOCKING_STAGES = {"discovery"}
+
+SERVE_HOST = "127.0.0.1"
 
 # (stage name, directory, script, extra args supported by --force)
 STAGES = [
@@ -119,7 +131,34 @@ def _parse_args(argv=None) -> argparse.Namespace:
         action="store_true",
         help="Also normalize high-value sessions (10-29 turns) before extraction.",
     )
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help=(
+            "After a successful run, serve the Web UI on 127.0.0.1 until "
+            "interrupted with Ctrl+C."
+        ),
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Port for --serve (default: 8000).",
+    )
     return parser.parse_args(argv)
+
+
+def serve_webui(port: int) -> None:
+    """Serve the repository root locally so the Web UI can read its outputs."""
+    handler = functools.partial(SimpleHTTPRequestHandler, directory=str(REPO_ROOT))
+    with ThreadingHTTPServer((SERVE_HOST, port), handler) as server:
+        print(
+            f"Web UI: http://{SERVE_HOST}:{port}/webui/  (Ctrl+C to stop)", flush=True
+        )
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nWeb UI server stopped.")
 
 
 def main(argv=None) -> int:
@@ -142,6 +181,7 @@ def main(argv=None) -> int:
     overall_start = _now()
     results = []
     failures = 0
+    warnings = 0
 
     for name, directory, script, supports_force, supports_high_value in stages:
         print(f"--- {name} ({script}) ---")
@@ -157,6 +197,11 @@ def main(argv=None) -> int:
 
         if result["status"] == "success":
             print(f"[SUCCESS] {name}")
+        elif name in NON_BLOCKING_STAGES:
+            result["status"] = "warning"
+            warnings += 1
+            print(f"[WARNING] {name} did not fully succeed; continuing.")
+            print(f"Review unreachable hosts in: {REMOTE_INVENTORY_FILE}")
         else:
             failures += 1
             print(f"[FAILED] {name}")
@@ -174,7 +219,8 @@ def main(argv=None) -> int:
         "completed_at": overall_end,
         "stage_count": len(stages),
         "failure_count": failures,
-        "success_count": len(results) - failures,
+        "warning_count": warnings,
+        "success_count": len(results) - failures - warnings,
         "results": results,
     }
 
@@ -185,12 +231,18 @@ def main(argv=None) -> int:
     print("=" * 60)
     if failures:
         print(f"PIPELINE FAILED ({failures} stage(s) failed)")
+    elif warnings:
+        print(f"PIPELINE COMPLETE WITH WARNINGS ({warnings} stage(s))")
     else:
         print("PIPELINE COMPLETE")
     print("=" * 60)
     print(f"Summary: {PIPELINE_SUMMARY_FILE}")
 
-    return 1 if failures else 0
+    if failures:
+        return 1
+    if args.serve:
+        serve_webui(args.port)
+    return 0
 
 
 if __name__ == "__main__":
