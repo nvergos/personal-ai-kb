@@ -83,6 +83,25 @@ class ResolveRemoteHostTests(unittest.TestCase):
         chat_file = self._make_workspace("vscode-remote://ssh-remote%2Bdev-vm/data")
         self.assertEqual(self.mod.resolve_remote_host(chat_file, "local"), "dev-vm")
 
+    def test_canonical_host_merges_alias_fqdn_and_user_spellings(self) -> None:
+        ssh_config = self.tmp_root / "ssh_config"
+        ssh_config.write_text(
+            "Host *\n  User me\n"
+            "Host vm-001 vm\n  HostName VM-001.corp.example.com\n"
+            "Match host other\n  HostName ignored.example.com\n",
+            encoding="utf-8",
+        )
+        aliases = self.mod.load_ssh_host_aliases(ssh_config)
+
+        spellings = ["vm", "vm-001", "VM-001.corp.example.com", "me@vm-001"]
+        self.assertEqual(
+            {self.mod.canonical_host(name, aliases) for name in spellings},
+            {"vm-001"},
+        )
+        self.assertEqual(self.mod.canonical_host("local", aliases), "local")
+        self.assertEqual(self.mod.canonical_host("10.0.0.5", aliases), "10.0.0.5")
+        self.assertNotIn("other", aliases)
+
 
 if __name__ == "__main__":
     unittest.main()

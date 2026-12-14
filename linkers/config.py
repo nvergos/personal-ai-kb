@@ -30,26 +30,22 @@ LINKER_SUMMARY_FILE = PROJECT_GRAPH_DIR / "linker_summary.json"
 # Similarity configuration
 # ---------------------------------------------------------------------------
 #
-# Session-to-session similarity is a weighted Jaccard over four
-# signal sets pulled from the session pack. Weights sum to 1.0.
-# Themes remain the strongest single signal because they represent
-# semantically-grouped topics, but they are no longer the sole signal
-# (previously the linker used themes + artifacts only, which is very
-# weak now that themes are broad/generic).
+# Session-to-session similarity is a weighted sum of IDF-weighted Jaccard
+# scores over the *distinctive* values of each signal set (weights sum to
+# 1.0). A value is distinctive when it appears in at least two sessions but
+# no more than MAX_SIGNAL_SESSION_SHARE of them, so ubiquitous names such as
+# `README.md`, `__init__.py`, `get`, or `Path` cannot chain unrelated work
+# into one giant cluster. Themes are not used for linking: they come from a
+# small fixed taxonomy that most long sessions touch almost entirely.
 # ---------------------------------------------------------------------------
 
-SIMILARITY_THRESHOLD = 0.35
+SIMILARITY_THRESHOLD = 0.15
 
 SIMILARITY_WEIGHTS = {
-    "themes": 0.35,
-    "artifacts": 0.30,
+    "artifacts": 0.50,
     "functions": 0.20,
     "classes": 0.15,
+    "repository": 0.15,
 }
 
-# Skip the pairwise comparison entirely when two packs share zero
-# artifacts AND zero themes AND zero functions AND zero classes.
-# This is a cheap O(1) block that turns the O(N^2) linker loop into
-# a near-linear operation for large corpora with narrow project
-# overlap.
-BLOCK_ON_SIGNAL_KEYS = ("themes", "artifacts", "functions", "classes")
+MAX_SIGNAL_SESSION_SHARE = 0.15

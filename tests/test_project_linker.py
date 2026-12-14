@@ -163,7 +163,7 @@ class ProjectLinkerMetadataTests(unittest.TestCase):
                 "metadata": {
                     "title": "Repository tests",
                     "request_count": 20,
-                    "repository": "https://github.com/example/service",
+                    "repository": "example/service",
                     "branch": "feature/tests",
                 },
                 "themes": ["testing_and_quality"],
@@ -176,6 +176,9 @@ class ProjectLinkerMetadataTests(unittest.TestCase):
 
         self.assertEqual(len(project["repositories"]), 1)
         self.assertEqual(project["repositories"][0]["name"], "service")
+        self.assertEqual(
+            project["repositories"][0]["url"], "https://github.com/example/service"
+        )
         self.assertEqual(
             project["repositories"][0]["branches"], ["feature/tests", "main"]
         )
@@ -272,6 +275,30 @@ class ProjectLinkerMetadataTests(unittest.TestCase):
         project = self.mod.build_project_objects(packs, [["s6", "s7"]])[0]
 
         self.assertEqual(project["artifact_refs"][0]["link_type"], "workspace_file")
+
+    def test_links_ignore_ubiquitous_signals_and_themes(self) -> None:
+        def pack(session_id: str, artifacts: list[str], repo: str = "") -> dict:
+            return {
+                "session_id": session_id,
+                "metadata": {"repository": repo},
+                "themes": ["infrastructure", "general"],
+                "artifacts": ["README.md", "__init__.py", *artifacts],
+                "top_functions": ["get"],
+                "top_classes": ["Path"],
+            }
+
+        packs = [pack(f"u{i}", [f"unique_{i}.py"]) for i in range(8)]
+        packs.append(pack("r1", ["routing_rules.py"]))
+        packs.append(pack("r2", ["routing_rules.py"]))
+        packs.append(pack("g1", [], "https://github.com/org/Svc.git"))
+        packs.append(pack("g2", [], "org/svc"))
+
+        links = self.mod.build_links(packs)
+
+        self.assertEqual(
+            {frozenset((x["session_a"], x["session_b"])) for x in links},
+            {frozenset(("r1", "r2")), frozenset(("g1", "g2"))},
+        )
 
 
 if __name__ == "__main__":

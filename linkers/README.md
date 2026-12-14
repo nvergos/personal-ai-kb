@@ -62,21 +62,28 @@ outputs/project_graph/
 
 ## Linking Strategy
 
-Sessions are linked using a weighted Jaccard similarity over four signal
-sets extracted from each session pack:
+Sessions are linked by a weighted, IDF-weighted Jaccard similarity over
+four signal sets extracted from each session pack:
 
-| Signal    | Weight |
-|-----------|--------|
-| themes    | 0.35   |
-| artifacts | 0.30   |
-| functions | 0.20   |
-| classes   | 0.15   |
+| Signal     | Weight |
+|------------|--------|
+| artifacts  | 0.50   |
+| functions  | 0.20   |
+| classes    | 0.15   |
+| repository | 0.15   |
 
-Before computing similarity, an O(1) blocking check requires that two
-sessions share at least one signal value across any of the four sets -
-this avoids an O(N²) similarity computation over completely unrelated
-sessions. Pairs scoring at or above `SIMILARITY_THRESHOLD` (see
-`linkers/config.py`) become an edge in the session graph.
+Only *distinctive* values count: a value must appear in at least two
+sessions and in no more than `MAX_SIGNAL_SESSION_SHARE` (15%) of them.
+Ubiquitous names such as `README.md`, `__init__.py`, `get`, or `Path`
+would otherwise chain unrelated work into one giant cluster. Rarer shared
+values weigh more (IDF). Themes are intentionally not a linking signal:
+they come from a small fixed taxonomy and long sessions touch most of it,
+so they remain descriptive metadata on projects and topic groups only.
+
+Candidate pairs come from an inverted index of distinctive values, so
+sessions that share none are never compared. Pairs scoring at or above
+`SIMILARITY_THRESHOLD` (see `linkers/config.py`) become an edge in the
+session graph.
 
 ---
 
