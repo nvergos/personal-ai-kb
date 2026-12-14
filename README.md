@@ -75,6 +75,52 @@ On the roadmap (not yet implemented):
 
 ---
 
+## Peer quick start
+
+Each person builds a knowledge base from **their own** Copilot Chat history
+on **their own** machine. Do not share your generated outputs: they contain
+raw chat excerpts, internal paths, and hostnames (see the privacy note
+below). Share this repository instead.
+
+One-time setup (Python 3.10+):
+
+```powershell
+# Windows PowerShell
+git clone https://github.com/nvergos/personal-ai-kb.git
+cd personal-ai-kb
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+```bash
+# macOS / Linux
+git clone https://github.com/nvergos/personal-ai-kb.git
+cd personal-ai-kb
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Refresh to the latest knowledge base and open it, from the repository root
+with the virtual environment active:
+
+```bash
+git pull --ff-only
+python run_pipeline.py --include-high-value --serve
+```
+
+This pulls the latest code, re-scans your local Copilot Chat storage,
+incrementally re-processes new or changed sessions (including 10-29 turn
+sessions), rebuilds the search index, and serves the browser UI at
+<http://127.0.0.1:8000/webui/> until you press Ctrl+C. Re-run the same two
+commands whenever you want an up-to-date view. Remote-SSH sessions are
+captured automatically; add `--with-discovery` only if you also maintain a
+`discovery/remote_hosts.yaml` (unreachable hosts are reported as warnings and
+do not stop the refresh).
+
+---
+
 ## Setup
 
 Requires Python 3.10 or newer.
@@ -234,11 +280,16 @@ python run_pipeline.py --with-discovery   # also run discovery/ first (SSH scann
 python run_pipeline.py --only normalize   # run a single stage
 python run_pipeline.py --force            # re-process every session, ignoring the incremental cache
 python run_pipeline.py --include-high-value --force  # also analyze the 10-29 turn sessions
+python run_pipeline.py --serve --port 8000  # after a successful run, browse at http://127.0.0.1:8000/webui/
 ```
 
 `discovery/` is skipped by default — it's a diagnostic/inventory step
 that nothing downstream depends on (`catalog/` scans the OS chat
-storage locations directly).
+storage locations directly). When included, a discovery failure (for
+example an unreachable SSH host) is recorded as a warning in
+`outputs/run_pipeline_summary.json`, and the remaining stages still run
+with the sources that were available. Check
+`inventories/remote_sessions_inventory.csv` for the per-host errors.
 
 The default run analyzes only sessions classified as `project` (30 or more
 turns). `--include-high-value` expands that run to include `high_value`

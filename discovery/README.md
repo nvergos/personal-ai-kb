@@ -141,6 +141,11 @@ The top-level equivalent is:
 python run_pipeline.py --with-discovery
 ```
 
+Run standalone, `build_source_inventory.py` exits non-zero if any inventory
+step fails. Through `run_pipeline.py`, that failure is reported as a warning
+and the downstream stages still run, so one unreachable host does not block a
+knowledge-base refresh.
+
 ---
 
 ## Cross-platform notes

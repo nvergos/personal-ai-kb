@@ -16,6 +16,14 @@ that fetches the pipeline's own JSON outputs at runtime:
 
 ## Running it
 
+The quickest path is to refresh and serve in one step from the repo root:
+
+```bash
+python run_pipeline.py --include-high-value --serve
+```
+
+This always binds to `127.0.0.1`. Alternatively, serve an existing build:
+
 Browsers block `fetch()` against `file://` URLs, so you need to serve
 the repo root over plain HTTP. From the repo root:
 
