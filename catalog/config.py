@@ -62,6 +62,25 @@ COPILOT_STORAGE = CODE_USER / "globalStorage" / "github.copilot-chat"
 # cataloged so nothing recent gets silently missed.
 COPILOT_SESSION_STORE = COPILOT_STORAGE / "session-store.db"
 
+
+def _default_copilot_cli_home() -> Path:
+    """GitHub Copilot CLI / agent state directory (override: COPILOT_HOME)."""
+    override = os.environ.get("COPILOT_HOME")
+    return Path(override) if override else Path.home() / ".copilot"
+
+
+# GitHub Copilot CLI (and SDK-based agents such as Copilot in VS Code's agent
+# host) keep their own session store with the same sessions/turns/
+# checkpoints schema, separate from VS Code's chat history.
+COPILOT_CLI_SESSION_STORE = _default_copilot_cli_home() / "session-store.db"
+
+# Relative locations inside a synced remote_cache/<host>/ directory.
+REMOTE_VSCODE_STORE = Path("globalStorage") / "github.copilot-chat" / "session-store.db"
+REMOTE_CLI_STORE = Path(".copilot") / "session-store.db"
+
+SOURCE_TYPE_SESSION_STORE = "copilot_session_store"
+SOURCE_TYPE_CLI_SESSION_STORE = "copilot_cli_session_store"
+
 # Sessions synced down from remote (SSH) hosts by
 # discovery/inventory_remote_sessions.py get mirrored here, one subfolder
 # per host alias, each with its own `workspaceStorage/` tree. They are
@@ -92,20 +111,26 @@ def discover_workspace_roots() -> list[tuple[Path, str]]:
     return roots
 
 
-def discover_session_store_dbs() -> list[tuple[Path, str]]:
-    """Return every session-store.db to scan, tagged with its source."""
-    dbs: list[tuple[Path, str]] = []
+def discover_session_store_dbs() -> list[tuple[Path, str, str]]:
+    """Return every session-store.db to scan as (path, source_host, source_type)."""
+    dbs: list[tuple[Path, str, str]] = []
 
     if COPILOT_SESSION_STORE.exists():
-        dbs.append((COPILOT_SESSION_STORE, "local"))
+        dbs.append((COPILOT_SESSION_STORE, "local", SOURCE_TYPE_SESSION_STORE))
+    if COPILOT_CLI_SESSION_STORE.exists():
+        dbs.append((COPILOT_CLI_SESSION_STORE, "local", SOURCE_TYPE_CLI_SESSION_STORE))
 
     if REMOTE_CACHE_DIR.exists():
         for host_dir in sorted(REMOTE_CACHE_DIR.iterdir()):
-            remote_db = (
-                host_dir / "globalStorage" / "github.copilot-chat" / "session-store.db"
-            )
-            if host_dir.is_dir() and remote_db.exists():
-                dbs.append((remote_db, host_dir.name))
+            if not host_dir.is_dir():
+                continue
+            for relative, source_type in (
+                (REMOTE_VSCODE_STORE, SOURCE_TYPE_SESSION_STORE),
+                (REMOTE_CLI_STORE, SOURCE_TYPE_CLI_SESSION_STORE),
+            ):
+                remote_db = host_dir / relative
+                if remote_db.exists():
+                    dbs.append((remote_db, host_dir.name, source_type))
 
     return dbs
 
@@ -125,6 +150,7 @@ HIGH_VALUE_CHATS = OUTPUT_DIR / "high_value_chats.csv"
 PROJECT_CHATS = OUTPUT_DIR / "project_chats.csv"
 BUILD_SUMMARY = OUTPUT_DIR / "catalog_build_summary.json"
 CATALOG_OVERVIEW = OUTPUT_DIR / "catalog_overview.json"
+CHAT_METADATA_CACHE = OUTPUT_DIR / "chat_metadata_cache.json"
 
 # ---------------------------------------------------------------------------
 # Classification thresholds

@@ -43,10 +43,15 @@ from `webui/demo-data/`, never your ignored local pipeline outputs.
 
 Implemented today:
 
-- GitHub Copilot Chat, legacy per-workspace `chatSessions/*.json` files
-- GitHub Copilot Chat, the newer SQLite-backed `session-store.db` store
-  (current VS Code builds increasingly use this instead of/alongside the
-  legacy JSON files - both are scanned so nothing recent gets missed)
+- GitHub Copilot Chat in VS Code, per-workspace `chatSessions/*.jsonl` files
+  (the current format: an append-only log VS Code replays into the full
+  transcript) and legacy `chatSessions/*.json` files
+- GitHub Copilot Chat's SQLite `session-store.db` index (VS Code
+  `globalStorage`). Its sessions duplicate `.jsonl` transcripts, so the
+  transcript is kept and enriched with the store's files touched, PR/issue
+  references, and checkpoints
+- GitHub Copilot CLI / agent sessions from `~/.copilot/session-store.db`
+  (override the location with `COPILOT_HOME`)
 - Sessions from VS Code Remote-SSH connections, attributed to the actual
   remote host automatically (see [catalog/README.md](catalog/README.md)
   for how - no SSH connection needed for this to work)
@@ -116,8 +121,10 @@ sessions), rebuilds the search index, and serves the browser UI at
 <http://127.0.0.1:8000/webui/> until you press Ctrl+C. Re-run the same two
 commands whenever you want an up-to-date view. Remote-SSH sessions are
 captured automatically; add `--with-discovery` only if you also maintain a
-`discovery/remote_hosts.yaml` (unreachable hosts are reported as warnings and
-do not stop the refresh).
+`discovery/remote_hosts.yaml` - for example to pull Copilot CLI sessions you
+ran directly on a VM (unreachable hosts are reported as warnings and do not
+stop the refresh). The first run reads every chat transcript and can take a
+few minutes; later runs reuse cached metadata for unchanged files.
 
 ---
 
@@ -135,12 +142,14 @@ python -m pip install -r requirements.txt
 
 ### Phase A – Discovery
 
-Locate AI-generated artifacts on this machine, both the legacy
-`chatSessions/*.json` files and `session-store.db`. Optionally also
+Locate AI-generated artifacts on this machine: VS Code `chatSessions/*.jsonl`
+and legacy `*.json` files, VS Code's `session-store.db`, and the Copilot CLI
+`~/.copilot/session-store.db`. Optionally also
 syncs data from SSH-reachable remote hosts - see
-[discovery/README.md](discovery/README.md), though in most cases you
-won't need this: Remote-SSH sessions are already captured locally and
-attributed automatically (see [catalog/README.md](catalog/README.md)).
+[discovery/README.md](discovery/README.md). Remote-SSH chats are already
+captured locally and attributed automatically (see
+[catalog/README.md](catalog/README.md)); remote sync is for Copilot CLI
+sessions run on a VM or browser-based `code-server` setups.
 
 Output:
 

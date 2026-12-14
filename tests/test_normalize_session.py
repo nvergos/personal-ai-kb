@@ -22,8 +22,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(REPO_ROOT / "normalize"))
 
+from chat_session_log import replay_mutation_log
 from normalize_session import (
     count_file_edits,
+    enrich_from_session_store,
     extract_tool_calls,
     normalize_file,
     normalize_session,
@@ -144,6 +146,108 @@ class NormalizeSessionTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             normalize_session(source)
+
+
+def _log_lines(*entries: dict) -> list[str]:
+    return [json.dumps(entry) for entry in entries]
+
+
+class ChatSessionLogTests(unittest.TestCase):
+    """The .jsonl mutation log written by current VS Code builds."""
+
+    def test_replays_set_push_truncate_and_delete(self) -> None:
+        state = replay_mutation_log(
+            _log_lines(
+                {"kind": 0, "v": {"sessionId": "s1", "requests": [], "tmp": 1}},
+                {"kind": 1, "k": ["customTitle"], "v": "Title"},
+                {"kind": 2, "k": ["requests"], "v": [{"response": []}]},
+                {"kind": 2, "k": ["requests", 0, "response"], "v": [{"value": "a"}]},
+                {"kind": 2, "k": ["requests", 0, "response"], "v": [{"value": "b"}]},
+                # Truncate to the first item, then append a replacement.
+                {
+                    "kind": 2,
+                    "k": ["requests", 0, "response"],
+                    "v": [{"value": "c"}],
+                    "i": 1,
+                },
+                {"kind": 2, "k": ["requests"], "v": [{"response": []}]},
+                # Truncate without appending.
+                {"kind": 2, "k": ["requests"], "i": 1},
+                {"kind": 3, "k": ["tmp"]},
+            )
+        )
+
+        self.assertEqual(state["customTitle"], "Title")
+        self.assertEqual(len(state["requests"]), 1)
+        self.assertEqual(
+            [item["value"] for item in state["requests"][0]["response"]], ["a", "c"]
+        )
+        self.assertNotIn("tmp", state)
+
+    def test_ignores_truncated_final_line_only(self) -> None:
+        lines = _log_lines({"kind": 0, "v": {"requests": []}})
+        self.assertEqual(
+            replay_mutation_log([*lines, '{"kind": 1, "k"'])["requests"], []
+        )
+
+        with self.assertRaises(ValueError):
+            replay_mutation_log([*lines, "{broken", *lines])
+
+    def test_requires_initial_entry(self) -> None:
+        with self.assertRaises(ValueError):
+            replay_mutation_log(_log_lines({"kind": 1, "k": ["a"], "v": 1}))
+
+    def test_normalize_file_reads_jsonl_and_enriches_from_store(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            input_file = tmp_path / "jsonl-session.jsonl"
+            input_file.write_text(
+                "\n".join(
+                    _log_lines(
+                        {
+                            "kind": 0,
+                            "v": {"creationDate": 1000, "requests": []},
+                        },
+                        {
+                            "kind": 2,
+                            "k": ["requests"],
+                            "v": [
+                                {
+                                    "timestamp": 5000,
+                                    "message": {"text": "hello"},
+                                    "response": [{"value": "hi"}],
+                                }
+                            ],
+                        },
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            output = normalize_file(
+                input_file,
+                tmp_path / "out",
+                store_session={
+                    "repository": "org/repo",
+                    "files_touched": ["a.py"],
+                    "refs": [{"ref_type": "pr", "ref_value": "7"}],
+                },
+            )
+            payload = json.loads(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(payload["session_id"], "jsonl-session")
+        self.assertEqual(payload["request_count"], 1)
+        self.assertEqual(payload["requests"][0]["user_message"], "hello")
+        self.assertEqual(payload["last_message_date"], 5000)
+        self.assertEqual(payload["repository"], "org/repo")
+        self.assertEqual(payload["files_touched"], ["a.py"])
+        self.assertEqual(payload["refs"][0]["ref_value"], "7")
+
+    def test_enrichment_keeps_chat_file_location(self) -> None:
+        normalized = enrich_from_session_store(
+            {"repository": "from-git-config"}, {"repository": "from-store"}
+        )
+        self.assertEqual(normalized["repository"], "from-git-config")
 
 
 if __name__ == "__main__":

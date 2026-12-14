@@ -21,12 +21,15 @@ It only inventories sessions, plus assigns a coarse
 
 Input
 -----
+workspaceStorage/**/chatSessions/*.jsonl (local machine, current VS Code
+    mutation-log format - see normalize/chat_session_log.py)
 workspaceStorage/**/chatSessions/*.json (local machine, legacy format)
-discovery/remote_cache/<host>/workspaceStorage/**/chatSessions/*.json
+discovery/remote_cache/<host>/workspaceStorage/**/chatSessions/*.json[l]
     (any hosts synced by discovery/inventory_remote_sessions.py)
-globalStorage/github.copilot-chat/session-store.db (local machine, current
-    format - see normalize/normalize_session_store.py for why this exists)
-discovery/remote_cache/<host>/globalStorage/github.copilot-chat/session-store.db
+globalStorage/github.copilot-chat/session-store.db (VS Code's SQLite
+    session index - see normalize/normalize_session_store.py)
+~/.copilot/session-store.db (GitHub Copilot CLI / agent sessions)
+discovery/remote_cache/<host>/... (the same stores synced from remote hosts)
 
 Outputs
 -------
@@ -38,6 +41,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -45,12 +49,23 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import pandas as pd
 from config import (
     CATALOG_FILE,
+    CHAT_METADATA_CACHE,
     ERROR_FILE,
     SESSION_STORE_PREFIX,
+    SOURCE_TYPE_SESSION_STORE,
     classify_request_count,
     discover_session_store_dbs,
     discover_workspace_roots,
 )
+
+# The chat-file reader is shared with the normalize stage.
+sys.path.append(str(Path(__file__).resolve().parent.parent / "normalize"))
+from chat_session_log import (  # noqa: E402
+    last_request_timestamp,
+    load_chat_session,
+)
+
+CHAT_FILE_PATTERNS = ("chatSessions/*.jsonl", "chatSessions/*.json")
 
 CATALOG_COLUMNS = [
     "source_type",
@@ -69,8 +84,15 @@ CATALOG_COLUMNS = [
     "size_bytes",
     "size_mb",
     "source_file",
+    # session-store.db reference for a session whose chat file won the
+    # de-duplication; normalize uses it to add files/refs/checkpoints.
+    "session_store_ref",
 ]
 ERROR_COLUMNS = ["file", "error"]
+
+# Metadata fields computed from a chat file's content (cached by size/mtime
+# because replaying large .jsonl logs is expensive).
+_CONTENT_FIELDS = ("title", "request_count", "created_ms", "updated_ms")
 
 
 def _portable_basename(value: object) -> str:
@@ -102,14 +124,6 @@ def extract_workspace_id(chat_file: Path) -> str:
 
     except Exception:
         return ""
-
-
-def safe_load_json(path: Path):
-    with open(
-        path,
-        encoding="utf-8",
-    ) as f:
-        return json.load(f)
 
 
 def resolve_remote_host(chat_file: Path, default_host: str) -> str:
@@ -154,45 +168,64 @@ def epoch_ms_to_iso(epoch_ms):
         return None
 
 
-def extract_session_metadata(
-    chat_file: Path,
-    source_host: str = "local",
-) -> dict:
-    data = safe_load_json(chat_file)
+def _content_metadata(data: dict) -> dict:
+    requests = data.get("requests", [])
 
-    request_count = 0
-
-    if isinstance(data, dict):
-        requests = data.get("requests", [])
-
-        if isinstance(
-            requests,
-            list,
-        ):
-            request_count = len(requests)
-
-    stat = chat_file.stat()
-
-    title = None
-
-    if isinstance(data, dict):
-        title = (
+    return {
+        "title": (
             data.get("title") or data.get("chatTitle") or data.get("customTitle") or ""
-        )
-
-    created_ms = None
-    updated_ms = None
-
-    if isinstance(data, dict):
-        created_ms = (
+        ),
+        "request_count": len(requests) if isinstance(requests, list) else 0,
+        "created_ms": (
             data.get("creationDate") or data.get("createdAt") or data.get("createdAtMs")
-        )
-
-        updated_ms = (
+        ),
+        "updated_ms": (
             data.get("lastMessageDate")
             or data.get("lastUpdatedAt")
             or data.get("updatedAt")
+            or last_request_timestamp(data)
+        ),
+    }
+
+
+def _cache_key(stat) -> list:
+    return [stat.st_size, stat.st_mtime_ns]
+
+
+def load_metadata_cache(cache_file: Path | None = None) -> dict:
+    try:
+        data = json.loads(
+            (cache_file or CHAT_METADATA_CACHE).read_text(encoding="utf-8")
         )
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_metadata_cache(cache: dict, cache_file: Path | None = None) -> None:
+    (cache_file or CHAT_METADATA_CACHE).write_text(json.dumps(cache), encoding="utf-8")
+
+
+def extract_session_metadata(
+    chat_file: Path,
+    source_host: str = "local",
+    cache: dict | None = None,
+) -> dict:
+    stat = chat_file.stat()
+    cache_key = str(chat_file)
+    cached = (cache or {}).get(cache_key)
+
+    if cached and cached.get("key") == _cache_key(stat):
+        content = {field: cached.get(field) for field in _CONTENT_FIELDS}
+    else:
+        content = _content_metadata(load_chat_session(chat_file))
+        if cache is not None:
+            cache[cache_key] = {"key": _cache_key(stat), **content}
+
+    title = content["title"]
+    request_count = content["request_count"]
+    created_ms = content["created_ms"]
+    updated_ms = content["updated_ms"]
 
     session_id = chat_file.stem
 
@@ -223,13 +256,12 @@ def extract_session_metadata(
 
 def discover_chat_files() -> list[tuple[Path, str]]:
     """Return (chat_file, source_host) pairs across all configured roots."""
-    pattern = "chatSessions/*.json"
-
     found: list[tuple[Path, str]] = []
     for root, source_host in discover_workspace_roots():
         if not root.exists():
             continue
-        found.extend((path, source_host) for path in root.rglob(pattern))
+        for pattern in CHAT_FILE_PATTERNS:
+            found.extend((path, source_host) for path in root.rglob(pattern))
 
     return sorted(found, key=lambda item: item[0])
 
@@ -266,16 +298,18 @@ def _session_store_title(session_row: dict) -> str:
     return ""
 
 
-def discover_session_store_sessions() -> list[tuple[Path, str, str]]:
-    """Return (db_path, session_id, source_host) triples across all configured DBs."""
-    found: list[tuple[Path, str, str]] = []
+def discover_session_store_sessions() -> list[tuple[Path, str, str, str]]:
+    """Return (db_path, session_id, source_host, source_type) for every DB session."""
+    found: list[tuple[Path, str, str, str]] = []
 
-    for db_path, source_host in discover_session_store_dbs():
+    for db_path, source_host, source_type in discover_session_store_dbs():
         try:
             conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
             cur = conn.cursor()
             cur.execute("SELECT id FROM sessions")
-            found.extend((db_path, row[0], source_host) for row in cur.fetchall())
+            found.extend(
+                (db_path, row[0], source_host, source_type) for row in cur.fetchall()
+            )
             conn.close()
         except sqlite3.Error:
             continue
@@ -287,16 +321,15 @@ def extract_session_store_metadata(
     db_path: Path,
     session_id: str,
     source_host: str,
+    source_type: str = SOURCE_TYPE_SESSION_STORE,
 ) -> dict:
     conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
         cur = conn.cursor()
-        cur.execute(
-            "SELECT cwd, repository, branch, summary, agent_name, "
-            "created_at, updated_at FROM sessions WHERE id = ?",
-            (session_id,),
-        )
+        # SELECT * because the VS Code and Copilot CLI stores have slightly
+        # different `sessions` columns (e.g. only VS Code has agent_name).
+        cur.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
         session_row = cur.fetchone()
         session_row = dict(session_row) if session_row else {}
 
@@ -314,7 +347,7 @@ def extract_session_store_metadata(
     stat = db_path.stat()
 
     return {
-        "source_type": "copilot_session_store",
+        "source_type": source_type,
         "source_host": source_host,
         "session_id": session_id,
         "workspace_id": session_row.get("repository") or session_row.get("cwd") or "",
@@ -333,6 +366,50 @@ def extract_session_store_metadata(
     }
 
 
+def _source_rank(row: dict) -> int:
+    """Higher wins when one session_id is recorded by several sources.
+
+    The .jsonl log is VS Code's full, current transcript (per-turn tool calls
+    and edits); session-store.db is a thinner index of the same chats; legacy
+    .json files are older snapshots.
+    """
+    source_file = str(row.get("source_file") or "")
+    if source_file.endswith(".jsonl"):
+        return 3
+    if source_file.startswith(SESSION_STORE_PREFIX):
+        return 2
+    return 1
+
+
+def resolve_duplicate_sessions(rows: list[dict]) -> tuple[list[dict], int]:
+    """Keep one row per session_id, remembering any session-store copy."""
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        groups.setdefault(str(row["session_id"]), []).append(row)
+
+    resolved: list[dict] = []
+    duplicate_count = 0
+    for group in groups.values():
+        duplicate_count += len(group) - 1
+        winner = max(
+            group, key=lambda row: (_source_rank(row), row.get("updated_ms") or 0)
+        )
+        store_copy = next(
+            (
+                row["source_file"]
+                for row in group
+                if row is not winner
+                and str(row["source_file"]).startswith(SESSION_STORE_PREFIX)
+            ),
+            None,
+        )
+        if store_copy:
+            winner = {**winner, "session_store_ref": store_copy}
+        resolved.append(winner)
+
+    return resolved, duplicate_count
+
+
 def build_catalog():
     rows = []
 
@@ -342,15 +419,20 @@ def build_catalog():
 
     print(f"Discovered {len(chat_files):,} chat files")
 
+    cache = load_metadata_cache()
+    live_cache: dict = {}
+
     for idx, (chat_file, source_host) in enumerate(
         chat_files,
         start=1,
     ):
-        if idx % 500 == 0:
-            print(f"Processed {idx:,} / {len(chat_files):,}")
+        if idx % 50 == 0:
+            print(f"Processed {idx:,} / {len(chat_files):,}", flush=True)
 
         try:
-            rows.append(extract_session_metadata(chat_file, source_host))
+            rows.append(extract_session_metadata(chat_file, source_host, cache))
+            if str(chat_file) in cache:
+                live_cache[str(chat_file)] = cache[str(chat_file)]
 
         except Exception as exc:
             errors.append(
@@ -360,14 +442,18 @@ def build_catalog():
                 }
             )
 
+    save_metadata_cache(live_cache)
+
     session_store_sessions = discover_session_store_sessions()
 
     print(f"Discovered {len(session_store_sessions):,} session-store sessions")
 
-    for db_path, session_id, source_host in session_store_sessions:
+    for db_path, session_id, source_host, source_type in session_store_sessions:
         try:
             rows.append(
-                extract_session_store_metadata(db_path, session_id, source_host)
+                extract_session_store_metadata(
+                    db_path, session_id, source_host, source_type
+                )
             )
 
         except Exception as exc:
@@ -378,24 +464,8 @@ def build_catalog():
                 }
             )
 
+    rows, duplicate_count = resolve_duplicate_sessions(rows)
     catalog_df = pd.DataFrame(rows, columns=CATALOG_COLUMNS)
-
-    duplicate_count = 0
-    if not catalog_df.empty and "session_id" in catalog_df.columns:
-        duplicate_count = int(catalog_df.duplicated(subset="session_id").sum())
-        if duplicate_count:
-            # A session_id could in theory be recorded by both the legacy
-            # chatSessions/*.json scan and session-store.db (e.g. during a
-            # future VS Code migration window). Prefer the session_store
-            # row since it tends to carry richer/more current data.
-            catalog_df["_source_rank"] = (
-                catalog_df["source_type"] == "copilot_session_store"
-            ).astype(int)
-            catalog_df = (
-                catalog_df.sort_values("_source_rank", ascending=False)
-                .drop_duplicates(subset="session_id", keep="first")
-                .drop(columns="_source_rank")
-            )
 
     if not catalog_df.empty and "updated_ms" in catalog_df.columns:
         catalog_df = catalog_df.sort_values(

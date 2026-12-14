@@ -4,21 +4,25 @@
 ## Purpose
 
 The catalog layer identifies and inventories AI conversation sessions
-from every source this pipeline knows about: the local machine's legacy
-`chatSessions/*.json` files, the newer `session-store.db` (SQLite) chat
-store, and any hosts synced by `discovery/inventory_remote_sessions.py`.
+from every source this pipeline knows about: the local machine's
+`chatSessions/*.jsonl` (current) and `chatSessions/*.json` (legacy) files,
+VS Code's `session-store.db` (SQLite) chat index, the GitHub Copilot CLI
+`~/.copilot/session-store.db`, and any hosts synced by
+`discovery/inventory_remote_sessions.py`.
 
 Catalog consumes:
 
-- Local Copilot session files (`chatSessions/*.json`)
-- Local `session-store.db` sessions
-- Remote Copilot session files staged under `discovery/remote_cache/`
-  (see the note on Remote-SSH attribution below)
+- Local Copilot session files (`chatSessions/*.jsonl` and `*.json`), read
+  through the shared `normalize/chat_session_log.py` reader
+- Local VS Code and Copilot CLI `session-store.db` sessions
+- Remote Copilot session files and stores staged under
+  `discovery/remote_cache/` (see the note on Remote-SSH attribution below)
 
 Catalog produces:
 
 - Session inventory (each row tagged with a `source_type` -
-  `copilot` or `copilot_session_store` - and a `source_host`)
+  `copilot`, `copilot_session_store`, or `copilot_cli_session_store` - and a
+  `source_host`)
 - Workspace summaries
 - Session classifications
 - `catalog_overview.json`, a browser-friendly inventory of every discovered
@@ -47,12 +51,19 @@ subset from being mistaken for the complete inventory.
 
 ## Deduplication
 
-If the same `session_id` were ever recorded by both the legacy
-`chatSessions/*.json` scan and `session-store.db` (e.g. during a future
-VS Code storage migration), `build_chat_catalog.py` drops the
-duplicate, preferring the `session-store.db` row since it tends to
-carry richer/more current data. The catalog build prints how many
-duplicates it resolved, if any.
+The same `session_id` can be recorded by more than one source: VS Code
+writes every chat as a `.jsonl` transcript *and* indexes it in
+`session-store.db`, and older chats may also have a legacy `.json`
+snapshot. `build_chat_catalog.py` keeps one row per session, preferring the
+`.jsonl` transcript (full per-turn detail), then `session-store.db`, then
+legacy `.json`. When a session-store copy loses to a transcript, its
+reference is kept in the `session_store_ref` column so normalization can add
+the store's files touched, PR/issue references, and checkpoints. The
+catalog build prints how many duplicates it resolved.
+
+Replaying large `.jsonl` transcripts is the slowest part of a refresh, so
+per-file metadata is cached in `outputs/chat_metadata_cache.json`, keyed by
+file size and modification time.
 
 ---
 
