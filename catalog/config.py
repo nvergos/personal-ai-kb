@@ -93,6 +93,12 @@ REMOTE_CACHE_DIR = PROJECT_ROOT / "discovery" / "remote_cache"
 # so a single catalog/project_chats.csv can carry both formats.
 SESSION_STORE_PREFIX = "session_store:"
 
+# Used only to read `Host` -> `HostName` mappings so SSH aliases (e.g. a
+# short `dsbi` alias) and FQDNs of the same VM collapse to one source_host.
+SSH_CONFIG_FILE = Path(
+    os.environ.get("AI_KB_SSH_CONFIG") or Path.home() / ".ssh" / "config"
+)
+
 
 def discover_workspace_roots() -> list[tuple[Path, str]]:
     """Return every `workspaceStorage` root to scan, tagged with its source.

@@ -17,6 +17,7 @@ outputs/project_graph/linker_summary.json
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from collections import Counter, defaultdict
@@ -25,8 +26,8 @@ from pathlib import Path
 
 from config import (
     ANALYSIS_SCOPE_FILE,
-    BLOCK_ON_SIGNAL_KEYS,
     LINKER_SUMMARY_FILE,
+    MAX_SIGNAL_SESSION_SHARE,
     PROJECTS_FILE,
     REPORT_DIR,
     SESSION_LINKS_FILE,
@@ -71,8 +72,10 @@ def _signals_for_pack(pack: dict) -> dict[str, set[str]]:
     """
     Extract the set of signal values used for similarity comparison.
 
-    Kept separate from `session_similarity` so we can (a) precompute
-    once per pack and (b) use it for the cheap blocking step.
+    Kept separate from `session_similarity` so it can be precomputed once
+    per pack. Themes are deliberately excluded: they come from a small fixed
+    taxonomy and long sessions hit most of it, so sharing a theme says
+    almost nothing about two sessions belonging to the same project.
 
     All values are coerced to non-empty strings so a stray NaN from
     a pandas CSV round-trip cannot poison the similarity math.
@@ -85,11 +88,18 @@ def _signals_for_pack(pack: dict) -> dict[str, set[str]]:
                 out.add(value)
         return out
 
+    repository = (pack.get("metadata") or {}).get("repository")
+    repositories = (
+        {_repository_name(_normalize_repository(repository)).lower()}
+        if isinstance(repository, str) and repository.strip()
+        else set()
+    )
+
     return {
-        "themes": _clean(pack.get("themes")),
         "artifacts": _clean(pack.get("artifacts")),
         "functions": _clean(pack.get("top_functions")),
         "classes": _clean(pack.get("top_classes")),
+        "repository": repositories,
     }
 
 
@@ -98,22 +108,46 @@ def _signals_for_pack(pack: dict) -> dict[str, set[str]]:
 # ==========================================================
 
 
-def jaccard(left: set, right: set) -> float:
-    if not left and not right:
-        return 0.0  # unlike the workstream case, "both empty" is NOT a match
-    union = left | right
-    if not union:
-        return 0.0
-    return len(left & right) / len(union)
+def distinctive_signal_weights(
+    signals: list[dict[str, set[str]]],
+) -> dict[tuple[str, str], float]:
+    """
+    IDF weight for every signal value that can distinguish projects.
+
+    Values seen in only one session cannot link anything; values seen in
+    more than MAX_SIGNAL_SESSION_SHARE of sessions (`README.md`, `get`,
+    `Path`, ...) link unrelated work, so both are dropped.
+    """
+    total = len(signals)
+    counts = Counter(
+        (key, value)
+        for signal in signals
+        for key in SIMILARITY_WEIGHTS
+        for value in signal[key]
+    )
+    max_count = max(2, int(total * MAX_SIGNAL_SESSION_SHARE))
+    return {
+        signal: math.log(1 + total / count)
+        for signal, count in counts.items()
+        if 2 <= count <= max_count
+    }
 
 
 def session_similarity(
     left_signals: dict[str, set[str]],
     right_signals: dict[str, set[str]],
+    weights: dict[tuple[str, str], float],
 ) -> float:
+    """Weighted sum of IDF-weighted Jaccard scores over distinctive values."""
     score = 0.0
-    for key, weight in SIMILARITY_WEIGHTS.items():
-        score += weight * jaccard(left_signals[key], right_signals[key])
+    for key, key_weight in SIMILARITY_WEIGHTS.items():
+        left = {v for v in left_signals[key] if (key, v) in weights}
+        right = {v for v in right_signals[key] if (key, v) in weights}
+        if not left or not right:
+            continue
+        union = sum(weights[(key, v)] for v in left | right)
+        shared = sum(weights[(key, v)] for v in left & right)
+        score += key_weight * shared / union
     return round(score, 4)
 
 
@@ -122,35 +156,32 @@ def session_similarity(
 # ==========================================================
 
 
-def _share_any_signal(left: dict[str, set[str]], right: dict[str, set[str]]) -> bool:
-    for key in BLOCK_ON_SIGNAL_KEYS:
-        if left[key] & right[key]:
-            return True
-    return False
-
-
 def build_links(session_packs: list[dict]) -> list[dict]:
     signals = [_signals_for_pack(pack) for pack in session_packs]
+    weights = distinctive_signal_weights(signals)
+
+    # Only pairs sharing at least one distinctive value can score above 0.
+    holders: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for idx, signal in enumerate(signals):
+        for key in SIMILARITY_WEIGHTS:
+            for value in signal[key]:
+                if (key, value) in weights:
+                    holders[(key, value)].append(idx)
+
+    candidate_pairs: set[tuple[int, int]] = set()
+    for members in holders.values():
+        candidate_pairs.update(combinations(members, 2))
+
     links: list[dict] = []
-
-    for (left_idx, left_pack), (right_idx, right_pack) in combinations(
-        enumerate(session_packs), 2
-    ):
-        left_sig = signals[left_idx]
-        right_sig = signals[right_idx]
-
-        # Cheap block: if they share no signal at all, skip Jaccard math.
-        if not _share_any_signal(left_sig, right_sig):
-            continue
-
-        similarity = session_similarity(left_sig, right_sig)
+    for left_idx, right_idx in sorted(candidate_pairs):
+        similarity = session_similarity(signals[left_idx], signals[right_idx], weights)
         if similarity < SIMILARITY_THRESHOLD:
             continue
 
         links.append(
             {
-                "session_a": left_pack["session_id"],
-                "session_b": right_pack["session_id"],
+                "session_a": session_packs[left_idx]["session_id"],
+                "session_b": session_packs[right_idx]["session_id"],
                 "similarity": similarity,
             }
         )
@@ -438,8 +469,10 @@ def _project_summary(component: list[str], pack_lookup: dict[str, dict]) -> dict
         repository = metadata.get("repository")
         if isinstance(repository, str) and repository.strip():
             normalized_repository = _normalize_repository(repository)
+            # `owner/repo` and its full URL are the same repository.
+            identity = "/".join(normalized_repository.split("/")[-2:]).lower()
             ref = repository_refs.setdefault(
-                normalized_repository,
+                identity,
                 {
                     "url": normalized_repository,
                     "name": _repository_name(normalized_repository),
@@ -447,6 +480,8 @@ def _project_summary(component: list[str], pack_lookup: dict[str, dict]) -> dict
                     "session_count": 0,
                 },
             )
+            if "://" in normalized_repository and "://" not in ref["url"]:
+                ref["url"] = normalized_repository
             ref["session_count"] += 1
             branch = metadata.get("branch")
             if isinstance(branch, str) and branch.strip():
@@ -740,6 +775,7 @@ def main() -> int:
         "topic_group_count": len(topic_groups),
         "similarity_threshold": SIMILARITY_THRESHOLD,
         "similarity_weights": SIMILARITY_WEIGHTS,
+        "max_signal_session_share": MAX_SIGNAL_SESSION_SHARE,
     }
 
     save_json(SESSION_LINKS_FILE, links)

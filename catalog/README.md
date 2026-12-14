@@ -79,6 +79,13 @@ detects that URI and tags the session with the real host instead of a
 generic `"local"`. This is what actually answers "which sessions came
 from which VM" - no SSH connection required.
 
+The same VM can appear under several names: an SSH config alias
+(`Host dsbi`), the short hostname, or the FQDN. Every `source_host` is
+therefore canonicalized: `user@` is stripped, aliases are resolved through
+`~/.ssh/config` (`Host` -> `HostName`; override the path with
+`AI_KB_SSH_CONFIG`), and the result is reduced to its first DNS label, so
+all spellings count toward one host.
+
 `discovery/inventory_remote_sessions.py` (SSH pull into
 `discovery/remote_cache/`) is kept as a secondary path for setups where
 that assumption doesn't hold (e.g. a browser-based `code-server`

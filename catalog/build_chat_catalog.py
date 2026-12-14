@@ -39,6 +39,7 @@ outputs/catalog_errors.csv
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import sqlite3
 import sys
@@ -53,6 +54,7 @@ from config import (
     ERROR_FILE,
     SESSION_STORE_PREFIX,
     SOURCE_TYPE_SESSION_STORE,
+    SSH_CONFIG_FILE,
     classify_request_count,
     discover_session_store_dbs,
     discover_workspace_roots,
@@ -155,6 +157,61 @@ def resolve_remote_host(chat_file: Path, default_host: str) -> str:
     authority = authority.removeprefix("ssh-remote+")
 
     return authority or default_host
+
+
+def load_ssh_host_aliases(config_path: Path) -> dict[str, str]:
+    """Map each literal `Host` alias in an OpenSSH config to its `HostName`."""
+    try:
+        lines = config_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return {}
+
+    aliases: dict[str, str] = {}
+    current: list[str] = []
+
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        keyword, _, value = line.replace("=", " ", 1).partition(" ")
+        keyword = keyword.lower()
+        value = value.strip()
+
+        if keyword in ("host", "match"):
+            current = (
+                [a.lower() for a in value.split() if not any(c in a for c in "*?!")]
+                if keyword == "host"
+                else []
+            )
+        elif keyword == "hostname" and value:
+            for alias in current:
+                aliases.setdefault(alias, value)
+
+    return aliases
+
+
+def canonical_host(host: str, ssh_aliases: dict[str, str]) -> str:
+    """
+    Collapse the different names one VM is known by (SSH alias, short
+    hostname, FQDN, `user@host`) into a single short hostname, so per-host
+    counts are not split across spellings.
+    """
+    if not isinstance(host, str) or not host.strip():
+        return host
+
+    name = host.strip().lower().rsplit("@", 1)[-1]
+    if name == "local":
+        return name
+
+    name = ssh_aliases.get(name, name).lower()
+    if name.count(":") == 1:
+        name = name.split(":", 1)[0]
+
+    try:
+        ipaddress.ip_address(name)
+        return name
+    except ValueError:
+        return name.split(".", 1)[0]
 
 
 def epoch_ms_to_iso(epoch_ms):
@@ -463,6 +520,10 @@ def build_catalog():
                     "error": str(exc),
                 }
             )
+
+    ssh_aliases = load_ssh_host_aliases(SSH_CONFIG_FILE)
+    for row in rows:
+        row["source_host"] = canonical_host(row.get("source_host"), ssh_aliases)
 
     rows, duplicate_count = resolve_duplicate_sessions(rows)
     catalog_df = pd.DataFrame(rows, columns=CATALOG_COLUMNS)
